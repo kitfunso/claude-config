@@ -290,12 +290,6 @@ def pre_tool_use(payload: dict) -> dict | None:
     rules = [r for r in cfg.get("rules", []) if re.search(str(r.get("pattern", "(?!)")), command)]
     if not rules:
         return None
-    protocol = cfg.get("protocol_file")
-    if protocol and not (root / protocol).is_file():
-        return deny(f"[TRIPWIRE] {root / protocol} is missing. A campaign run needs the protocol "
-                    "file first: load /quant-ml-protocol, write the campaign page, build the "
-                    "frozen evaluate.py and results.tsv, close stage 0 (sources and errors), "
-                    "then re-run.")
     if blocks is None:
         blocks = load_tool_uses(transcript)
     sid = str(payload.get("session_id") or "session")[:8]

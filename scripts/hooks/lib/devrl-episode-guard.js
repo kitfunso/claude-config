@@ -8,8 +8,17 @@ const path = require('path');
 const DEFAULT_DB = path.join(os.homedir(), '.claude', 'dev-framework', 'episodes.db');
 const REPO_TOOLS = new Set(['git', 'npm', 'npx', 'vitest', 'codex']);
 const ABSOLUTE = /^["']?(?:\/|~|[A-Za-z]:[\\/])/;
-const SELF_PINNED = /\s(?:-C|--cd|--prefix)[\s=]+["']?(?:\/|~|[A-Za-z]:[\\/])/;
+const SELF_PINNED = /\s(?:-C|--cd|--prefix)[\s=]+["']?(?:\/|~|[A-Za-z]:[\\/]|\$)/;
+const VAR_ASSIGN = /^(?:export\s+)?([A-Za-z_]\w*)=(.+)$/;
+const VAR_REF = /^["']?\$(?:\{([A-Za-z_]\w*)\}|([A-Za-z_]\w*))(?:[\\/].*)?["']?$/;
 const ESCAPE = 'DEVRL_ALLOW_DESTRUCTIVE=1';
+
+function isCwdFree(w) {
+  if (w[0] === 'npm') return ['view', 'whoami', 'ping', 'login', 'logout', '--version', '-v'].includes(w[1]);
+  if (w[0] === 'codex') return ['--version', '-V', '--help', '-h'].includes(w[1]);
+  if (w[0] === 'git') return ['clone', '--version', '-v', 'help'].includes(w[1]);
+  return false;
+}
 
 function words(segment) {
   const w = segment.split(/\s+/).filter(Boolean);
@@ -37,18 +46,36 @@ function scan(command) {
   const unpinned = [];
   const destructive = [];
   const pinned = [false];
+  const absVars = new Set();
   let cur = '';
   let quote = null;
   const flush = () => {
     const segment = cur.trim();
     cur = '';
+    const tokens = segment.split(/\s+/).filter(Boolean);
+    for (const tok of tokens) {
+      const m = VAR_ASSIGN.exec(tok);
+      if (!m) break;
+      if (ABSOLUTE.test(m[2])) absVars.add(m[1]);
+      else absVars.delete(m[1]);
+    }
     const w = words(segment);
+    if (w[0] === 'export' && w[1]) {
+      const m = VAR_ASSIGN.exec(w[1]);
+      if (m) {
+        if (ABSOLUTE.test(m[2])) absVars.add(m[1]);
+        else absVars.delete(m[1]);
+      }
+    }
     const top = pinned.length - 1;
     if (w[0] === 'cd' || w[0] === 'pushd') {
-      if (ABSOLUTE.test(w[1] || '')) pinned[top] = true;
-      else if (!w[1] || w[1] === '-') pinned[top] = false;
+      const target = w[1] || '';
+      const vm = VAR_REF.exec(target);
+      const varIsAbs = vm && absVars.has(vm[1] || vm[2]);
+      if (ABSOLUTE.test(target) || varIsAbs) pinned[top] = true;
+      else if (!target || target === '-') pinned[top] = false;
     } else if (REPO_TOOLS.has(w[0])) {
-      if (!pinned[top] && !SELF_PINNED.test(` ${segment}`)) unpinned.push(segment);
+      if (!pinned[top] && !isCwdFree(w) && !SELF_PINNED.test(` ${segment}`)) unpinned.push(segment);
       if (w[0] === 'git' && dropsWork(w)) destructive.push(segment);
     }
   };

@@ -38,6 +38,7 @@ Start from "this can be done; time and effort are the only limits." Keith has dr
 - **A failed test closes a route, never the goal.** Report it plainly (Honest Reporting still binds), with the next route in the same line: "route A failed on X; B next." A quant stagnation stop means change the construct, never quit.
 - **Hunt holes to fix them.** Look hard for the gaps, leakage, missing data and edge cases nobody is checking. Each hole found comes with its fix.
 - **Out of routes?** List every route tried with its evidence, plus the two best untried routes. "It can't be done" is never the last line.
+- **No silent guards, arbitrary ML floors, or unprobed local-LM refusals (Keith audit 2026-11-27).** Never add a guard, cap, floor, or block list to `~/.claude/scripts/` or hooks without Keith's explicit ask in the same turn. In ML campaigns, do not invoke `/quant-ml-protocol`; accept any real paired gain whose CI clears zero instead of enforcing hand-set effect floors or arbitrary lane caps, and keep data-correctness fixes regardless of pooled delta. On local LM, embedding, or reranker work (`ollama`, `llama-cpp`, Qwen, MiniLM, cross-encoders), run a match-vs-nonsense discrimination probe before any A/B and a live `nvidia-smi` check before throttling to CPU or ruling out a local model.
 - Optimism never inflates a result. It only stops an idea being killed without evidence.
 
 Backstop: `scripts/hooks/reply_check.py` flags `untested-doubt`, a doubt phrase in a turn with no tool call. It cannot tell whether a tool call that turn tested the doubt.
