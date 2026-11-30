@@ -243,6 +243,7 @@ Building anything, a model most of all, is staged work. Rushing is calling a sta
 ## Memory Discipline (DEFAULT)
 - Memory (Claude memory files + hippo) is point-in-time: entries record what was true at write time and rot silently. Treat any "pending / broken / next feature" memory claim older than ~a week as unverified until checked against the repo.
 - **Writeback at ship time:** when a session resolves anything recorded in memory (incident, blocker, roadmap item), update the memory file in the SAME session, and `hippo remember` the correction on boxes that have hippo — part of the definition of done, like a CHANGELOG entry.
+- **Every memory write goes to hippo too** (Keith, 2026-11-19): from hippo 3.9.0, the `hippo note-written` PostToolUse hook imports each note in full a few seconds after a Write or Edit, so no separate `hippo remember` is needed. With an older hippo, or a note written from the shell, run `hippo remember` in the same turn. Check: `~/.hippo/logs/note-written.log`. Set 2026-11-19 (probation).
 
 ## Rulebook Discipline (DEFAULT — added 2026-07-04, restored 2026-08-14)
 
@@ -325,6 +326,7 @@ Every plan, RFC or design written before building (the user asks for one, plan m
 ## Outside Voice (CRITICAL for plans)
 - Before starting any non-trivial multi-step implementation (a "phase plan", a feature plan with > 3 steps, or anything involving locked contracts / migrations / new architecture), dispatch outside voice on the plan BEFORE coding.
 - Use one or both: `/plan-eng-review` (in-house architecture critique), `/codex` (cross-model adversarial review), or a `senior-code-reviewer` sub-agent briefed against the plan file + the project's source-of-truth docs (PRD, ARCHITECTURE.md, CLAUDE.md).
+- Add a Neon (Gemini 4) pass to every plan review, beside the reviewer above: `node ~/.claude/scripts/neon/review.mjs --caller outside-voice --brief ~/.claude/dev-framework/prompts/critic-plan-eng.md --artifact <plan source file, not the packed page> --repo <repo>`. It runs on agy (Antigravity) only, with `NEON_ALLOW_AGY=1` (Antigravity terms risk); the Gemini API needs Keith's own `NEON_BACKEND=api`. Exit 3 (consumer-terms, quota, api-off, daily cap) never holds the plan; say so in one line. Set 2026-11-23 (probation).
 - Brief the reviewer concretely: plan file path, key constraint files, what to look for (gaps vs success metrics, contract drift, test holes, scope creep, performance hazards, a11y / safety holes). Cap report length so it stays usable.
 - Consolidate the revisions into a single "blob" with each item: section reference, one-sentence issue, concrete fix. Apply them yourself, then report what changed and what you rejected; wait for the user only if a finding lands on the ASK-FIRST list.
 - Single-step bugfixes, trivial edits, prose drafts: outside voice optional.
