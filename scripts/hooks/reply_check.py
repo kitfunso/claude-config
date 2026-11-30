@@ -48,12 +48,11 @@ SENTENCE_END = re.compile(r"(?<=[.!?])\s+")
 SWEEPING = re.compile(r"\b(?:tried everything|every table|all tables|all notebooks)\b", re.I)
 DOUBT = re.compile(r"\b(?:won['’]?t work|will not work|unlikely to work|can['’]?t be done|cannot be done"
                    r"|(?:not|isn['’]?t) (?:possible|feasible)|impossible|infeasible|no edge(?! cases?\b))\b", re.I)
-RESEARCH = re.compile(r"\b(?:backtests?|sharpe|walk[- ]forward|ablations?|a/b|evals?|benchmarks?|baselines?"
-                      r"|pass rate|hit rate|auc|rmse|mae|p[- ]values?|confidence interval|ci95|out[- ]of[- ]sample"
-                      r"|holdout|paired|bootstrap)\b", re.I)
+RESEARCH = re.compile(r"\b(?:backtests?|sharpe|walk[- ]forward|ablations?|a/b|auc|rmse|mae|p[- ]values?"
+                      r"|confidence interval|ci95|out[- ]of[- ]sample|holdout|bootstrap|pass rate|hit rate|baselines?"
+                      r"|evals?|benchmarks?)\b", re.I)
+COMPARED = re.compile(r"[-+~]?\$?\d[\d.,]*\s*%?\s*(?:vs\.?|versus|against|compared (?:with|to))\s*[-+~]?\$?\d", re.I)
 REVIEWED = re.compile(r"\b(?:astra|neon)\b|review[\w-]*\.(?:md|log|txt|html)\b", re.I)
-MIN_RESEARCH_TERMS = 2
-MIN_RESEARCH_NUMBERS = 3
 DEPTH = re.compile(r"\b(?:in detail|in[ -]depth|detailed|full report|walk me through|long[ -]form|go long)\b",
                    re.I)
 # "fixture" is a freight term on this desk, not a fix-it ask.
@@ -149,9 +148,7 @@ def count_numbers(text: str) -> int:
 
 def log_only(reply: str, text: str) -> list[str]:
     """Marks logged for a base rate only; review paths sit in inline code, so they are read from the raw reply."""
-    terms = {m.lower() for m in RESEARCH.findall(text)}
-    if (len(terms) >= MIN_RESEARCH_TERMS and count_numbers(text) >= MIN_RESEARCH_NUMBERS
-            and not REVIEWED.search(reply)):
+    if RESEARCH.search(text) and COMPARED.search(text) and not REVIEWED.search(reply):
         return ["unreviewed-research"]
     return []
 

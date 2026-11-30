@@ -82,7 +82,7 @@ RULE_LINE = re.compile(r"^(#+ |- \*\*)")
 PROBATION = re.compile(r"Set (\d{4}-\d{2}-\d{2}) \(probation\)")
 MANUAL_ONLY = re.compile(r"^disable-model-invocation:\s*true\b", re.M)
 STRIP_LIST = re.compile(r"\[((?:'## [^']+',?\s*)+)\]\.reduce\(stripSection")
-SECTION_REF = re.compile(r"CLAUDE\.md[\"' ]+([A-Z][\w-]*(?: (?:[A-Z][\w-]*|&))*)")
+SECTION_REF = re.compile(r"CLAUDE\.md[\"' ]+([A-Z][\w-]*(?: [A-Z][\w-]*)*)")
 PATH_IN_CODE = re.compile(r"[~\w.:-]*/[\w./*-]+")
 LINT_SCRIPTS = ("scripts/*.py", "scripts/hooks/*.py", "scripts/hooks/*.js", "scripts/neon/*.mjs")
 
