@@ -299,10 +299,10 @@ class TestLog:
         assert (out.returncode, out.stdout) == (0, b"")
         raw = (tmp_path / "state" / "reply_check.jsonl").read_text(encoding="utf-8")
         rec = json.loads(raw)
-        assert list(rec) == ["ts", "session", "lines", "words", "tools", "flags"]
+        assert list(rec) == ["ts", "session", "lines", "words", "tools", "flags", "log_only"]
         assert rec["ts"].endswith("Z") and datetime.fromisoformat(rec["ts"].replace("Z", "+00:00"))
         assert {k: rec[k] for k in list(rec)[1:]} == {"session": "s1", "lines": 3, "words": 8, "tools": 0,
-                                                      "flags": ["table", "unsourced-numbers"]}
+                                                      "flags": ["table", "unsourced-numbers"], "log_only": []}
         assert "0.71" not in raw and "Model" not in raw
 
     def test_one_line_per_reply(self, tmp_path: Path) -> None:
@@ -411,3 +411,23 @@ class TestFeedback:
         out = run("human_voice.py", {"session_id": "s1", "prompt": "hi"}, CLAUDE_CONFIG_DIR=str(tmp_path))
         context = json.loads(out.stdout)["hookSpecificOutput"]["additionalContext"]
         assert context == f"{human_voice.RULE}\nYour last reply was flagged: a bullet wall (6+ list lines in a row)."
+
+
+class TestUnreviewedResearch:
+    RESULT = "The backtest beat the baseline: Sharpe 1.4 against 0.9 over 412 trades."
+
+    def test_research_result_with_no_review_is_logged_not_flagged(self) -> None:
+        out = hook.measure(self.RESULT, WITH_TOOLS)
+        assert out["log_only"] == ["unreviewed-research"] and "unreviewed-research" not in out["flags"]
+
+    @pytest.mark.parametrize("tail", [" Astra review: `docs/run/review-astra.md`.", " Neon was out of tokens.",
+                                      " Reviews in `out/review-neon.log`."])
+    def test_a_named_review_clears_it(self, tail: str) -> None:
+        assert hook.measure(self.RESULT + tail, WITH_TOOLS)["log_only"] == []
+
+    @pytest.mark.parametrize("reply", ["The eval passed: 3 of 3 cases.", "Fixed it. 12 tests pass, 0 fail, 2 skipped."])
+    def test_a_lookup_or_test_run_is_not_research(self, reply: str) -> None:
+        assert hook.measure(reply, WITH_TOOLS)["log_only"] == []
+
+    def test_the_mark_never_reaches_feedback(self) -> None:
+        assert hook.describe({"flags": [], "log_only": ["unreviewed-research"]}) == ""

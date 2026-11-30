@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Weekly scorecard for the Claude Code config in ~/.claude: seven metrics, each scored 0..1, averaged into a score out of 100.
+"""Weekly scorecard for the Claude Code config in ~/.claude: eight metrics, each scored 0..1, averaged into a score out of 100.
 
 Usage: python scorecard.py [--days 7] [--no-fetch]
 Appends one JSON line to ~/.claude/scorecard/history.jsonl, writes scorecard-YYYY-MM-DD.html beside it, prints a summary.
@@ -58,10 +58,11 @@ GOALS = (
          "Cost per task should not creep; 1.5 times the prior four weeks is a regression to chase."),
     Goal("probation", "Probation rules past 30 days", 1.0, 0.0, "{:.0%}",
          "A probation rule gets 30 days, then the monthly audit drops it or makes it permanent."),
+    Goal("lint", "Stale references in the rule files", 10, 0, "{:.0f}",
+         "Each back-ticked path, probation tag, heading Neon strips and section a script names must resolve."),
 )
 RULE_CHECKS = {
     "Capability Existence": ("check_skill_references.py",),
-    "Sourcing": ("reply_check.py",),
     "No Fabrication": ("reply_check.py",),
     "Can-Do": ("reply_check.py",),
     "Lazy-Smart": ("reply_check.py",),
@@ -74,11 +75,16 @@ RULE_CHECKS = {
     "Plans use html-plan": ("plan_gate.py",),
     "Comments": ("comment_budget_guard.py",),
     "Reports are local HTML": ("deny:Artifact",),
+    "DoNotSabotage": ("reply_check.py",),
 }
 PROBATION_FEEDS = {"Human Voice": r"long|long-sentence|table|bullets|banned:.+", "Do It Properly": r"sweeping"}
 RULE_LINE = re.compile(r"^(#+ |- \*\*)")
 PROBATION = re.compile(r"Set (\d{4}-\d{2}-\d{2}) \(probation\)")
 MANUAL_ONLY = re.compile(r"^disable-model-invocation:\s*true\b", re.M)
+STRIP_LIST = re.compile(r"\[((?:'## [^']+',?\s*)+)\]\.reduce\(stripSection")
+SECTION_REF = re.compile(r"CLAUDE\.md[\"' ]+([A-Z][\w-]*(?: (?:[A-Z][\w-]*|&))*)")
+PATH_IN_CODE = re.compile(r"[~\w.:-]*/[\w./*-]+")
+LINT_SCRIPTS = ("scripts/*.py", "scripts/hooks/*.py", "scripts/hooks/*.js", "scripts/neon/*.mjs")
 
 
 @dataclass(frozen=True)
@@ -348,6 +354,56 @@ def probation_metric(files: list[Path], today: date, replies: list[dict] | None)
                   details=details or ("no probation rules",))
 
 
+def path_tokens(text: str) -> set[str]:
+    """Relative or ~ file paths inside back-ticks; placeholders like <you> are skipped."""
+    found = set()
+    for span in re.findall(r"`([^`\n]+)`", text):
+        for cand in PATH_IN_CODE.findall(span):
+            tail = cand.split("/")[-1]
+            if "<" not in cand and not cand.startswith("/") and "." in tail:
+                found.add(cand)
+    return found
+
+
+def path_exists(cand: str, claude: Path) -> bool:
+    raw = Path(cand.replace("~", str(Path.home()), 1))
+    for base in (raw, claude / cand, Path.home() / cand):
+        if "*" in base.name and base.parent.exists() and any(base.parent.glob(base.name)):
+            return True
+        if "*" not in base.name and base.exists():
+            return True
+    return False
+
+
+def lint_problems(files: list[Path], claude: Path) -> list[str]:
+    """Stale references: missing paths, unparsed probation tags, stripped or named sections that do not exist."""
+    texts = {path.name: path.read_text(encoding="utf-8") for path in files if path.exists()}
+    names = [rule_name(line).lower() for text in texts.values() for line in text.splitlines() if RULE_LINE.match(line)]
+    out = []
+    for name, text in texts.items():
+        out += [f"{name}: path not found: {cand}" for cand in sorted(path_tokens(text)) if not path_exists(cand, claude)]
+        out += [f"{name}:{i}: probation tag the scorecard cannot read" for i, line in enumerate(text.splitlines(), 1)
+                if "(probation)" in line and not PROBATION.search(line) and "YYYY" not in line and "`(probation)`" not in line]
+    agy = claude / "scripts" / "neon" / "agy-rules.mjs"
+    strip = STRIP_LIST.search(agy.read_text(encoding="utf-8")) if agy.exists() else None
+    main_text = "\n" + texts.get("CLAUDE.md", "")
+    out += [f"agy-rules.mjs strips '{h}', which CLAUDE.md does not have"
+            for h in re.findall(r"'(## [^']+)'", strip.group(1) if strip else "") if f"\n{h}" not in main_text]
+    out += [f"scorecard RULE_CHECKS key '{key}' names no rule" for key in RULE_CHECKS
+            if not any(key.lower() in n for n in names)]
+    for script in sorted({p for pattern in LINT_SCRIPTS for p in claude.glob(pattern)}):
+        for ref in SECTION_REF.findall(script.read_text(encoding="utf-8", errors="replace")):
+            if not any(ref.lower() in n for n in names):
+                out.append(f"{script.relative_to(claude).as_posix()} names section '{ref}', which no rule file has")
+    return out
+
+
+def lint_metric(files: list[Path], claude: Path) -> Result:
+    problems = lint_problems(files, claude)
+    return Result(float(len(problems)), f"{len(problems)} stale", note="; ".join(problems[:3]),
+                  details=tuple(problems) or ("every path, probation tag, stripped heading and named section resolves",))
+
+
 def collect(now: datetime, days: int, fetch: bool) -> dict[str, Result]:
     """Every metric's Result, keyed like GOALS."""
     start = now - timedelta(days=days)
@@ -365,6 +421,7 @@ def collect(now: datetime, days: int, fetch: bool) -> dict[str, Result]:
         "evals": eval_metric(CLAUDE / "skills"),
         "spend": spend_metric(window, prior, cost_between(start, None), cost_between(base, start)),
         "probation": probation_metric(rule_files, now.astimezone().date(), recent[0] if recent else None),
+        "lint": lint_metric(rule_files, CLAUDE),
     }
 
 
@@ -389,7 +446,7 @@ ul{margin:0;padding-left:20px}
 .foot{font-size:13px;margin-top:28px}
 </style></head><body>
 <h1>Config scorecard: $total/100</h1>
-<p class="sub">$window. Seven metrics with equal weight; each scores 0 at its floor and 1 at its target.</p>
+<p class="sub">$window. Eight metrics with equal weight; each scores 0 at its floor and 1 at its target.</p>
 <table><tr><th>Metric</th><th>Value</th><th>Target</th><th>Score</th></tr>
 $rows
 </table>

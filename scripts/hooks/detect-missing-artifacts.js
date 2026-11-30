@@ -42,7 +42,6 @@ function main() {
       // Verification artifact required
       const namedEntityRe = /\b(Marshall Wace|Tudor Investment|Millennium|Valent Asset Management|Blenheim Capital|Brevan Howard|Soros Fund|Graham Capital|Citadel|DE Shaw|Bridgewater|Two Sigma|Renaissance|Point72|Balyasny)\b/i;
       const firmStructureRe = /\b[A-Z][a-z]+ (Asset Management|Capital|Fund|Holdings|Partners|Advisors)\b/;
-      // CLAUDE.md Sourcing: an inline file:line or URL citation counts as much as a <verification> block.
       const citedRe = /<verification>|https?:\/\/|\b[\w\-./]+\.\w+:\d+/;
       if ((namedEntityRe.test(assistantText) || firmStructureRe.test(assistantText)) && !citedRe.test(assistantText)) {
         violations.push('Named financial entity referenced with no inline citation or <verification> block');

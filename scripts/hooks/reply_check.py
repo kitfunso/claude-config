@@ -2,7 +2,9 @@
 """Stop hook: measures every reply against five CLAUDE.md rules and logs one JSON line.
 
 Flags: long, table, bullets and banned:<word> (Human Voice); sweeping (Do It Properly);
-unsourced-numbers (Sourcing); no-diagnosis (Root Cause); untested-doubt (Can-Do Default). Text inside ``` fences and
+unsourced-numbers (Verification); no-diagnosis (Root Cause); untested-doubt (Can-Do Default).
+Log only, never in flags or feedback: unreviewed-research (DoNotSabotage), a research result that
+names no Astra or Neon review; set 2026-11-30 to measure its base rate. Text inside ``` fences and
 `inline code` is never scanned; each inline span counts as one word. Never blocks: a
 Stop block cannot un-show a reply, it only makes Claude print a second one, so the
 feedback reaches the next turn through human_voice.py, which imports feedback().
@@ -46,6 +48,12 @@ SENTENCE_END = re.compile(r"(?<=[.!?])\s+")
 SWEEPING = re.compile(r"\b(?:tried everything|every table|all tables|all notebooks)\b", re.I)
 DOUBT = re.compile(r"\b(?:won['’]?t work|will not work|unlikely to work|can['’]?t be done|cannot be done"
                    r"|(?:not|isn['’]?t) (?:possible|feasible)|impossible|infeasible|no edge(?! cases?\b))\b", re.I)
+RESEARCH = re.compile(r"\b(?:backtests?|sharpe|walk[- ]forward|ablations?|a/b|evals?|benchmarks?|baselines?"
+                      r"|pass rate|hit rate|auc|rmse|mae|p[- ]values?|confidence interval|ci95|out[- ]of[- ]sample"
+                      r"|holdout|paired|bootstrap)\b", re.I)
+REVIEWED = re.compile(r"\b(?:astra|neon)\b|review[\w-]*\.(?:md|log|txt|html)\b", re.I)
+MIN_RESEARCH_TERMS = 2
+MIN_RESEARCH_NUMBERS = 3
 DEPTH = re.compile(r"\b(?:in detail|in[ -]depth|detailed|full report|walk me through|long[ -]form|go long)\b",
                    re.I)
 # "fixture" is a freight term on this desk, not a fix-it ask.
@@ -139,6 +147,15 @@ def count_numbers(text: str) -> int:
     return len(NUMBER.findall(NOT_A_QUANTITY.sub(" ", LIST_MARKER.sub("", text))))
 
 
+def log_only(reply: str, text: str) -> list[str]:
+    """Marks logged for a base rate only; review paths sit in inline code, so they are read from the raw reply."""
+    terms = {m.lower() for m in RESEARCH.findall(text)}
+    if (len(terms) >= MIN_RESEARCH_TERMS and count_numbers(text) >= MIN_RESEARCH_NUMBERS
+            and not REVIEWED.search(reply)):
+        return ["unreviewed-research"]
+    return []
+
+
 def measure(reply: str, turn: Turn | None) -> dict:
     """Counts and flags for one reply; a None turn skips the checks that need the transcript."""
     lines = prose(reply)
@@ -165,7 +182,8 @@ def measure(reply: str, turn: Turn | None) -> dict:
             and not (turn.diagnosed or "<diagnosis>" in reply)):
         flags.append("no-diagnosis")
     return {"lines": len(lines), "words": words,
-            "tools": None if turn is None else len(turn.tools), "flags": flags}
+            "tools": None if turn is None else len(turn.tools), "flags": flags,
+            "log_only": log_only(reply, text)}
 
 
 def read_tail(path: Path, size: int) -> list[bytes]:
