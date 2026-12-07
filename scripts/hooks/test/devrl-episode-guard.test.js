@@ -22,16 +22,9 @@ test('an absolute cd earlier in the same call pins what follows', () => {
   assert.deepStrictEqual(scan('cd ~/.claude/dev-framework && git log -1').unpinned, []);
 });
 
-test('git -C, npm --prefix and codex -C with an absolute or variable path pin themselves', () => {
+test('git -C, npm --prefix and codex -C with an absolute path pin themselves', () => {
   assert.deepStrictEqual(scan('git -C /c/Users/skf_s/hippo status && npm --prefix C:/Users/skf_s/hippo run build').unpinned, []);
   assert.deepStrictEqual(scan('codex -C /c/Users/skf_s/hippo review --uncommitted').unpinned, []);
-  assert.deepStrictEqual(scan('git -C $H log --oneline -1 && git -C "$WT" status').unpinned, []);
-  assert.deepStrictEqual(scan('HIPPO_SKIP_POSTINSTALL=1 npm --prefix $VH/base ci --no-audit').unpinned, []);
-});
-
-test('a variable assigned an absolute path in the same call pins cd, and cwd-free subcommands pass', () => {
-  assert.deepStrictEqual(scan('WT=/c/Users/skf_s/hippo && cd "$WT" && npm test').unpinned, []);
-  assert.deepStrictEqual(scan('npm view hippo-memory version --json && codex --version && git clone -q C:/src C:/dst').unpinned, []);
 });
 
 test('a relative cd, a variable or cd - does not pin', () => {

@@ -30,7 +30,7 @@ RULES_MD = "\n".join((
     *PRECEDENCE_PROSE,
     "- **Reports Are Local HTML Files, never claude.ai pages (CRITICAL).** Never publish. Set 2026-09-23 (probation) after a page.",
     "- **Prose:** no em dashes in commits.",
-    "## Verification (CRITICAL)",
+    "## Sourcing (CRITICAL)",
     "A paragraph that says (CRITICAL) is prose.",
     "**Bold paragraph (CRITICAL)** without a bullet is prose too.",
     "## Human Voice (CRITICAL)",
@@ -82,8 +82,8 @@ def test_overall_is_the_equal_weight_mean_out_of_100() -> None:
     assert sc.overall([1, 0, 0.5, 1, 1, 0, 0]) == pytest.approx(50)
 
 
-def test_goals_are_eight_with_a_band_to_score_across() -> None:
-    assert len(GOAL) == 8
+def test_goals_are_seven_with_a_band_to_score_across() -> None:
+    assert len(GOAL) == 7
     assert all(g.floor != g.target for g in sc.GOALS)
     assert sc.goal_text(GOAL["approvals"]) == "at most 10"
     assert sc.goal_text(GOAL["reply_check"]) == "at least 95%"
@@ -91,7 +91,7 @@ def test_goals_are_eight_with_a_band_to_score_across() -> None:
 
 def test_critical_rules_are_headings_and_bold_lead_bullets_only() -> None:
     names = [sc.rule_name(line) for line in sc.critical_rules(RULES_MD)]
-    assert names == ["Reports Are Local HTML Files, never claude.ai pages", "Verification", "Human Voice", "Outside Voice"]
+    assert names == ["Reports Are Local HTML Files, never claude.ai pages", "Sourcing", "Human Voice", "Outside Voice"]
 
 
 @pytest.mark.parametrize("line", PRECEDENCE_PROSE)
@@ -305,41 +305,3 @@ def test_sync_is_zero_outside_a_checkout_and_half_without_origin(tmp_path: Path)
     result = sc.sync_metric(tmp_path, fetch=False)
     assert result.value == 0.5
     assert "no origin/main" in result.shown
-
-
-def lint_tree(tmp_path: Path, claude_md: str, script: str = "", strip: str = "'## Model Routing'") -> list[str]:
-    (tmp_path / "rules").mkdir()
-    (tmp_path / "scripts" / "neon").mkdir(parents=True)
-    (tmp_path / "scripts" / "hooks").mkdir()
-    (tmp_path / "scripts" / "hooks" / "real.py").write_text("x = 1\n", encoding="utf-8")
-    (tmp_path / "scripts" / "neon" / "agy-rules.mjs").write_text(f"[{strip}].reduce(stripSection, g)", encoding="utf-8")
-    (tmp_path / "scripts" / "hooks" / "names.js").write_text(script, encoding="utf-8")
-    (tmp_path / "CLAUDE.md").write_text(claude_md, encoding="utf-8")
-    keys = "".join(f"## {k} (CRITICAL)\n" for k in sc.RULE_CHECKS)
-    (tmp_path / "rules" / "all.md").write_text(keys, encoding="utf-8")
-    return sc.lint_problems([tmp_path / "CLAUDE.md", tmp_path / "rules" / "all.md"], tmp_path)
-
-
-GOOD = "# Top\n## Model Routing\n## Verification (CRITICAL)\nUse `scripts/hooks/real.py`. Set 2026-11-30 (probation).\n"
-
-
-def test_lint_passes_a_clean_tree(tmp_path: Path) -> None:
-    assert lint_tree(tmp_path, GOOD, "// CLAUDE.md Verification: cite it") == []
-
-
-@pytest.mark.parametrize("claude_md,script,strip,want", [
-    (GOOD.replace("real.py", "gone.py"), "", "'## Model Routing'", "path not found: scripts/hooks/gone.py"),
-    (GOOD.replace("Set 2026-11-30 (probation)", "Set 2026-11-30 · (probation)"), "", "'## Model Routing'", "probation tag"),
-    (GOOD, "", "'## Model Routing', '## Rulebook Discipline'", "strips '## Rulebook Discipline'"),
-    (GOOD, "// CLAUDE.md Sourcing: an inline citation", "'## Model Routing'", "names section 'Sourcing'"),
-])
-def test_lint_catches_each_planted_fault(tmp_path: Path, claude_md: str, script: str, strip: str, want: str) -> None:
-    problems = lint_tree(tmp_path, claude_md, script, strip)
-    assert len(problems) == 1 and want in problems[0], problems
-
-
-def test_lint_flags_a_rule_checks_key_with_no_rule(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    lint_tree(tmp_path, GOOD)
-    monkeypatch.setitem(sc.RULE_CHECKS, "Sourcing", ("reply_check.py",))
-    problems = sc.lint_problems([tmp_path / "CLAUDE.md", tmp_path / "rules" / "all.md"], tmp_path)
-    assert problems == ["scorecard RULE_CHECKS key 'Sourcing' names no rule"]

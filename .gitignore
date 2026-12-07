@@ -80,4 +80,3 @@
 /docs/plans/*.agent.md
 /scripts/hooks/suggest-compact.js
 /scripts/test-comment-budget.js
-/scripts/claude-md-evals/cases/

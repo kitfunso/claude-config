@@ -1,7 +1,6 @@
 ---
 name: quant-ml-protocol
-disable-model-invocation: true
-description: "Retired (Keith 2026-11-24: do not invoke). Archived reference for time-series ML campaigns."
+description: "Predictive-modelling campaigns with a time axis: a price, spread, freight or crypto forecast, a trading signal, a forecasting competition. Use when starting, running, reviewing or rescuing one, including a baseline, a model-family scout, a tuning study, an error map, a mechanism round, an ensemble, a final read or a forecast ledger."
 ---
 
 # Quant ML Protocol
