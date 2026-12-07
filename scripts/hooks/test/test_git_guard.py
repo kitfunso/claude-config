@@ -35,6 +35,22 @@ def test_no_path_falls_back_to_cwd_then_dot() -> None:
     assert git_guard.resolve_dir(None, None) == "."
 
 
+@pytest.mark.parametrize(("command", "target"), [
+    ('git commit -m "document git -C sample usage"', None),
+    ("echo 'git -C /c/a commit' && git -C /c/b commit -m x", "/c/b"),
+    ("git -C /c/a status && git -C /c/b push", "/c/b"),
+    ("cd /c/Users/kit/dev && git commit -m x", "/c/Users/kit/dev"),
+    ('git -C "C:/My Folder" commit -m x', "C:/My Folder"),
+    (r"git -C C:\Users\kit\dev commit -m x", r"C:\Users\kit\dev"),
+    ("GIT_EDITOR=true git -c core.x=1 -C /c/r rebase main", "/c/r"),
+    ("git -C /c/r branch -D old", "/c/r"),
+    ("git -C /c/r branch --list", None),
+    ("git commit -m \"it's", None),
+])
+def test_target_is_the_changing_git_call_never_quoted_text(command: str, target: str | None) -> None:
+    assert git_guard.git_target(command) == target
+
+
 def test_tilde_command_reads_the_real_branch(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("HOME", str(tmp_path))
     monkeypatch.setenv("USERPROFILE", str(tmp_path))

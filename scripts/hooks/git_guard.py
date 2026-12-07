@@ -17,6 +17,7 @@ from __future__ import annotations
 import json
 import os
 import re
+import shlex
 import subprocess
 import sys
 
@@ -43,6 +44,54 @@ BANNED_PHRASES = re.compile(
 
 
 MSYS_DRIVE = re.compile(r"^/([a-zA-Z])/")
+CHANGING = {"commit", "push", "merge", "rebase", "reset", "checkout", "switch", "revert", "cherry-pick", "tag",
+            "stash", "am", "pull"}
+
+
+def segments(command: str) -> list[list[str]]:
+    lexer = shlex.shlex(command, posix=False, punctuation_chars=";&|")
+    lexer.whitespace_split = True
+    out: list[list[str]] = [[]]
+    for token in lexer:
+        if set(token) <= set(";&|"):
+            out.append([])
+        else:
+            out[-1].append(token[1:-1] if len(token) > 1 and token[0] == token[-1] and token[0] in "'\"" else token)
+    return [s for s in out if s]
+
+
+def changing_git_dir(words: list[str]) -> tuple[bool, str | None]:
+    while words and "=" in words[0] and words[0] != "git":
+        words = words[1:]
+    if words[:1] != ["git"]:
+        return False, None
+    args, path, i = words[1:], None, 0
+    while i < len(args) and args[i].startswith("-"):
+        if args[i] in ("-C", "-c") and i + 1 < len(args):
+            path = args[i + 1] if args[i] == "-C" else path
+            i += 2
+        else:
+            i += 1
+    sub = args[i] if i < len(args) else ""
+    rest = args[i + 1:]
+    return sub in CHANGING or (sub == "branch" and any(a in ("-d", "-D", "-m", "-M") for a in rest)), path
+
+
+def git_target(command: str) -> str | None:
+    try:
+        parts = segments(command)
+    except ValueError:
+        m = DASH_C.search(command) or CD_PREFIX.search(command)
+        return m.group(1) if m else None
+    cd = None
+    for words in parts:
+        if words[0] == "cd" and len(words) > 1:
+            cd = words[1]
+            continue
+        changing, path = changing_git_dir(words)
+        if changing:
+            return path or cd
+    return None
 
 
 def resolve_dir(raw: str | None, cwd: str | None) -> str:
@@ -77,8 +126,7 @@ def main() -> None:
     notes: list[str] = []
 
     if MUTATING.search(command):
-        m = DASH_C.search(command) or CD_PREFIX.search(command)
-        directory = resolve_dir(m.group(1) if m else None, payload.get("cwd"))
+        directory = resolve_dir(git_target(command), payload.get("cwd"))
         branch = current_branch(directory)
         if branch:
             notes.append(f"[GIT GUARD] Branch in {directory}: {branch}. "

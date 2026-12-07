@@ -70,6 +70,25 @@ class TestAsking:
     def test_a_reply_that_ends_on_an_ask_is_caught(self, reply: str, hit: str) -> None:
         assert hook.asking(reply) == hit
 
+    @pytest.mark.parametrize(("reply", "hit"), [
+        ("Once the build finishes, say go and I'll tag it.", "say go"),
+        ("Once it finishes, say go and I'll tag it.", "say go"),
+        ("Want me to tag it once it lands?", "Want me to"),
+        ("The watcher has stopped. Say go.", "Say go"),
+        ("CI is still running. Then I'll tag it if you say go.", "say go"),
+        ("CI is still running. Say go.", "Say go"),
+        ("The eval is still running. Say go and I'll tag it.", "Say go"),
+        ("CI is still running. I'll wait until 09:00.", "until 09:00"),
+        ("Once a week passes, I'll tag it. Then I'll re-queue the rest.", "Then I'll"),
+        ("Once the build scheduled for tomorrow finishes, I'll tag it. Then I'll re-queue the rest.", "Then I'll"),
+        ("1. Shall I fix it so those 9 replies are blocked, with each one added as a test? My pick is yes.\n"
+         "2. Shall I delete nothing now, or plan round 2 with harder tasks? My pick is round 2.\n\n"
+         "State: waiting on you for the fix and round 2; Astra and Neon reviews running", "Shall I"),
+    ])
+    def test_a_running_job_never_excuses_a_request_for_a_go_or_a_clock_wait(
+            self, reply: str, hit: str) -> None:
+        assert hook.asking(reply) == hit
+
     @pytest.mark.parametrize("reply", [
         'Say "go deploy" and I\'ll ship it to the VM.',
         "Say go and I'll send it to the external tracker.",
