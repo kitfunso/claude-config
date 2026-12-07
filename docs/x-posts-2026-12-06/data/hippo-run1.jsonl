@@ -1,0 +1,2 @@
+{"kind": "hippo", "probe": "node hippo.js --version", "n": 20, "median_ms": 847.6, "p90_ms": 2055.9, "min_ms": 680.2, "mean_ms": 1060.5}
+{"kind": "hippo", "probe": "node hippo.js context --pinned-only (recall from stdin)", "n": 20, "median_ms": 1229.2, "p90_ms": 1892.7, "min_ms": 800.1, "mean_ms": 1387.0}

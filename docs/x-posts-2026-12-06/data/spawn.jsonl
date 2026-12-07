@@ -1,0 +1,2 @@
+{"kind": "spawn", "shape": "1 native process", "slow_share": 0.2, "n": 100, "median_ms": 25.0, "p90_ms": 572.3, "min_ms": 13.7, "mean_ms": 168.5}
+{"kind": "spawn", "shape": "6 native processes at once", "slow_share": 0.35, "n": 100, "median_ms": 54.3, "p90_ms": 647.4, "min_ms": 38.3, "mean_ms": 290.3}

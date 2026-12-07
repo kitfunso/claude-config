@@ -1,0 +1,16 @@
+{"kind": "main-sessions", "start": "2026-11-29T16:00:00+00:00", "end": "2026-12-06T16:00:00+00:00", "typed_prompts": 842, "bash": 22373, "powershell": 568, "edit": 2620, "write": 1547, "agent": 605, "all_tools": 30437}
+{"kind": "subagents", "days": 14, "transcripts": 1616}
+{"kind": "subagent-type", "agent": "senior-code-reviewer", "n": 534, "median_first_context": 43670}
+{"kind": "subagent-type", "agent": "general-purpose", "n": 459, "median_first_context": 58494}
+{"kind": "subagent-type", "agent": "implementer", "n": 383, "median_first_context": 39170}
+{"kind": "subagent-type", "agent": "worker", "n": 133, "median_first_context": 40095}
+{"kind": "subagent-type", "agent": "comment-sicko", "n": 40, "median_first_context": 38217}
+{"kind": "subagent-type", "agent": "web-fetch", "n": 23, "median_first_context": 3892}
+{"kind": "subagent-type", "agent": "Plan", "n": 17, "median_first_context": 24597}
+{"kind": "subagent-type", "agent": "Explore", "n": 14, "median_first_context": 24900}
+{"kind": "subagent-type", "agent": "debugger", "n": 4, "median_first_context": 43236}
+{"kind": "subagent-type", "agent": "claude", "n": 3, "median_first_context": 57613}
+{"kind": "subagent-type", "agent": "claude-code-guide", "n": 2, "median_first_context": 67133}
+{"kind": "subagent-type", "agent": "typescript-pro", "n": 2, "median_first_context": 45465}
+{"kind": "subagent-type", "agent": "frontend-developer", "n": 1, "median_first_context": 47817}
+{"kind": "subagent-type", "agent": "fork", "n": 1, "median_first_context": 239325}

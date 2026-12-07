@@ -1,0 +1,4 @@
+{"kind": "capture-cut", "persona": "alex", "messages": 5011, "over_limit": 7, "tests": 200, "tests_touching_long_session": 3, "repeated_texts": 0}
+{"kind": "capture-cut", "persona": "morgan", "messages": 3400, "over_limit": 228, "tests": 200, "tests_touching_long_session": 29, "repeated_texts": 0}
+{"kind": "capture-cut", "persona": "riley", "messages": 5128, "over_limit": 3, "tests": 200, "tests_touching_long_session": 4, "repeated_texts": 0}
+{"kind": "capture-cut-total", "limit_chars": 2000, "messages": 13539, "over_limit": 238, "tests": 600, "tests_touching_long_session": 36, "repeated_texts": 0}

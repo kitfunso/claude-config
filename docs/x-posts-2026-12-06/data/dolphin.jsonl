@@ -1,0 +1,32 @@
+{"kind": "recount", "run": "raw-log gpt-5.6-luna", "passed": 514, "total": 600, "pct": 85.7, "ci95": [82.6, 88.2], "summary_passed": 514, "cost_usd": 4.73, "ingestion_cost_usd": 0.0}
+{"kind": "recount", "run": "raw-log gpt-6-luna", "passed": 523, "total": 600, "pct": 87.2, "ci95": [84.3, 89.6], "summary_passed": 523, "cost_usd": 2.47, "ingestion_cost_usd": 0.0}
+{"kind": "recount", "run": "raw-log gpt-6.1-terra", "passed": 543, "total": 600, "pct": 90.5, "ci95": [87.9, 92.6], "summary_passed": 543, "cost_usd": 20.32, "ingestion_cost_usd": 0.0}
+{"kind": "recount", "run": "raw-log gpt-6.1-sol", "passed": 563, "total": 600, "pct": 93.8, "ci95": [91.6, 95.5], "summary_passed": 563, "cost_usd": 36.38, "ingestion_cost_usd": 0.0}
+{"kind": "recount", "run": "ICL gpt-6-luna", "passed": 444, "total": 600, "pct": 74.0, "ci95": [70.3, 77.3], "summary_passed": 444, "cost_usd": 23.66, "ingestion_cost_usd": 0.0}
+{"kind": "recount", "run": "ICL gpt-6.1-terra", "passed": 497, "total": 600, "pct": 82.8, "ci95": [79.6, 85.6], "summary_passed": 497, "cost_usd": 152.22, "ingestion_cost_usd": 0.0}
+{"kind": "recount", "run": "ICL gpt-6.1-sol", "passed": 550, "total": 600, "pct": 91.7, "ci95": [89.2, 93.6], "summary_passed": 550, "cost_usd": 309.15, "ingestion_cost_usd": 0.0}
+{"kind": "memory-tool-calls", "run": "raw-log gpt-5.6-luna", "calls": {"log__describe": 644, "log__query": 1784, "log__search": 5370}}
+{"kind": "memory-tool-calls", "run": "raw-log gpt-6-luna", "calls": {"log__describe": 685, "log__query": 1883, "log__search": 6613}}
+{"kind": "memory-tool-calls", "run": "raw-log gpt-6.1-terra", "calls": {"log__describe": 902, "log__query": 1765, "log__search": 6021}}
+{"kind": "memory-tool-calls", "run": "raw-log gpt-6.1-sol", "calls": {"log__describe": 1189, "log__query": 1973, "log__search": 3033}}
+{"kind": "memory-tool-calls-total", "calls": {"log__describe": 3420, "log__query": 7405, "log__search": 21037}}
+{"kind": "raw-log-vs-icl", "model": "gpt-6-luna", "paired": {"tasks": 600, "only_first": 112, "only_second": 33, "p": 3e-11}}
+{"kind": "raw-log-vs-icl", "model": "gpt-6.1-terra", "paired": {"tasks": 600, "only_first": 61, "only_second": 15, "p": 9.8e-08}}
+{"kind": "raw-log-vs-icl", "model": "gpt-6.1-sol", "paired": {"tasks": 600, "only_first": 24, "only_second": 11, "p": 0.041}}
+{"kind": "official", "system": "mem0", "passed": 424, "total": 600, "pct": 70.7, "ci95": [66.9, 74.2], "paired_vs_raw_log": {"tasks": 600, "only_first": 125, "only_second": 35, "p": 4.6e-13}, "cost_usd": {"total_usd": 96.21, "agent_usd": 61.54, "memory_usd": 34.68}, "test_agent_usd": 3.23, "ingestion_messages": 13539}
+{"kind": "official", "system": "builtin", "passed": 394, "total": 600, "pct": 65.7, "ci95": [61.8, 69.4], "paired_vs_raw_log": {"tasks": 600, "only_first": 158, "only_second": 38, "p": 1.4e-18}, "cost_usd": {"total_usd": 61.48, "agent_usd": 61.48, "memory_usd": 0.0}, "test_agent_usd": 8.05, "ingestion_messages": 13539}
+{"kind": "official", "system": "hindsight", "passed": 417, "total": 600, "pct": 69.5, "ci95": [65.7, 73.1], "paired_vs_raw_log": {"tasks": 600, "only_first": 139, "only_second": 42, "p": 2.5e-13}, "cost_usd": {"total_usd": 84.65, "agent_usd": 57.99, "memory_usd": 26.66}, "test_agent_usd": 3.84, "ingestion_messages": 13539}
+{"kind": "official", "system": "honcho", "passed": 411, "total": 600, "pct": 68.5, "ci95": [64.7, 72.1], "paired_vs_raw_log": {"tasks": 600, "only_first": 137, "only_second": 34, "p": 7.4e-16}, "cost_usd": {"total_usd": 142.85, "agent_usd": 96.56, "memory_usd": 46.3}, "test_agent_usd": 4.94, "ingestion_messages": 13539}
+{"kind": "official", "system": "supermemory", "passed": 355, "total": 600, "pct": 59.2, "ci95": [55.2, 63.0], "paired_vs_raw_log": {"tasks": 600, "only_first": 192, "only_second": 33, "p": 1.8e-28}, "cost_usd": {"total_usd": 345.64, "agent_usd": 63.86, "memory_usd": 281.79}, "test_agent_usd": 7.38, "ingestion_messages": 13539}
+{"kind": "by-facts", "facts": "1", "tasks": 264, "pass_pct": {"raw-log gpt-5.6-luna": 87, "mem0": 76, "builtin": 61, "hindsight": 69, "honcho": 70, "supermemory": 56, "ICL gpt-6.1-sol": 92, "raw-log gpt-6.1-sol": 93}}
+{"kind": "by-facts", "facts": "2-3", "tasks": 261, "pass_pct": {"raw-log gpt-5.6-luna": 87, "mem0": 70, "builtin": 71, "hindsight": 73, "honcho": 70, "supermemory": 64, "ICL gpt-6.1-sol": 92, "raw-log gpt-6.1-sol": 94}}
+{"kind": "by-facts", "facts": "4-6", "tasks": 65, "pass_pct": {"raw-log gpt-5.6-luna": 82, "mem0": 49, "builtin": 58, "hindsight": 60, "honcho": 55, "supermemory": 51, "ICL gpt-6.1-sol": 89, "raw-log gpt-6.1-sol": 94}}
+{"kind": "by-facts", "facts": "7+", "tasks": 10, "pass_pct": {"raw-log gpt-5.6-luna": 50, "mem0": 80, "builtin": 90, "hindsight": 60, "honcho": 70, "supermemory": 70, "ICL gpt-6.1-sol": 90, "raw-log gpt-6.1-sol": 100}}
+{"kind": "by-facts-test", "arm": "raw-log gpt-5.6-luna", "few_facts": "456/525", "many_facts": "53/65", "drop_points": 5.3, "fisher_p": 0.25}
+{"kind": "by-facts-test", "arm": "mem0", "few_facts": "384/525", "many_facts": "32/65", "drop_points": 23.9, "fisher_p": 0.00014}
+{"kind": "by-facts-test", "arm": "builtin", "few_facts": "347/525", "many_facts": "38/65", "drop_points": 7.6, "fisher_p": 0.27}
+{"kind": "by-facts-test", "arm": "hindsight", "few_facts": "372/525", "many_facts": "39/65", "drop_points": 10.9, "fisher_p": 0.086}
+{"kind": "by-facts-test", "arm": "honcho", "few_facts": "368/525", "many_facts": "36/65", "drop_points": 14.7, "fisher_p": 0.023}
+{"kind": "by-facts-test", "arm": "supermemory", "few_facts": "315/525", "many_facts": "33/65", "drop_points": 9.2, "fisher_p": 0.18}
+{"kind": "by-facts-test", "arm": "ICL gpt-6.1-sol", "few_facts": "483/525", "many_facts": "58/65", "drop_points": 2.8, "fisher_p": 0.47}
+{"kind": "by-facts-test", "arm": "raw-log gpt-6.1-sol", "few_facts": "492/525", "many_facts": "61/65", "drop_points": -0.1, "fisher_p": 1.0}

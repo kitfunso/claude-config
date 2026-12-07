@@ -1,0 +1,31 @@
+{"kind": "setup", "transcript_bytes": 16321167, "cwd": "C:\\Users\\skf_s\\.claude", "config": "C:\\Users\\skf_s\\AppData\\Local\\Temp\\claude\\4ca792dff2ef35c8\\b197ad7f-9b31-4978-81a9-da551ccce97f\\scratchpad\\hooklat\\root\\config", "hippo_home": "C:\\Users\\skf_s\\AppData\\Local\\Temp\\claude\\4ca792dff2ef35c8\\b197ad7f-9b31-4978-81a9-da551ccce97f\\scratchpad\\hooklat\\root\\hippo"}
+{"kind": "hook", "event": "PreToolUse:Bash", "hook": "handoff.mjs", "exits": [0], "n": 30, "median_ms": 56.9, "p90_ms": 597.2, "min_ms": 49.0, "mean_ms": 232.4}
+{"kind": "hook", "event": "PreToolUse:Bash", "hook": "pre-bash-guard.js", "exits": [0], "n": 30, "median_ms": 56.6, "p90_ms": 599.7, "min_ms": 48.2, "mean_ms": 230.9}
+{"kind": "hook", "event": "PreToolUse:Bash", "hook": "commit-msg-guard.js", "exits": [0], "n": 30, "median_ms": 50.8, "p90_ms": 582.4, "min_ms": 43.9, "mean_ms": 175.8}
+{"kind": "hook", "event": "PreToolUse:Bash", "hook": "git_guard.py", "exits": [0], "n": 30, "median_ms": 62.0, "p90_ms": 605.9, "min_ms": 49.9, "mean_ms": 238.7}
+{"kind": "hook", "event": "PreToolUse:Bash", "hook": "resource_tripwire.py", "exits": [0], "n": 30, "median_ms": 62.0, "p90_ms": 685.3, "min_ms": 51.9, "mean_ms": 301.7}
+{"kind": "hook", "event": "PreToolUse:Bash", "hook": "kill-by-name-guard.js", "exits": [0], "n": 30, "median_ms": 55.7, "p90_ms": 605.7, "min_ms": 44.2, "mean_ms": 318.9}
+{"kind": "event", "event": "PreToolUse:Bash", "hooks": 6, "sum_of_medians_ms": 344.0, "parallel": {"n": 30, "median_ms": 92.3, "p90_ms": 674.6, "min_ms": 76.2, "mean_ms": 274.0}}
+{"kind": "hook", "event": "PreToolUse:Edit", "hook": "handoff.mjs", "exits": [0], "n": 30, "median_ms": 74.8, "p90_ms": 631.1, "min_ms": 51.7, "mean_ms": 261.8}
+{"kind": "hook", "event": "PreToolUse:Edit", "hook": "resource_tripwire.py", "exits": [0], "n": 30, "median_ms": 83.6, "p90_ms": 687.9, "min_ms": 51.9, "mean_ms": 296.2}
+{"kind": "hook", "event": "PreToolUse:Edit", "hook": "pre-write-guard.js", "exits": [0], "n": 30, "median_ms": 53.2, "p90_ms": 628.7, "min_ms": 46.3, "mean_ms": 158.8}
+{"kind": "hook", "event": "PreToolUse:Edit", "hook": "comment-budget-guard.js", "exits": [0], "n": 30, "median_ms": 57.7, "p90_ms": 614.4, "min_ms": 46.4, "mean_ms": 258.1}
+{"kind": "hook", "event": "PreToolUse:Edit", "hook": "jev-trigger.js", "exits": [0], "n": 30, "median_ms": 53.3, "p90_ms": 581.7, "min_ms": 45.5, "mean_ms": 145.4}
+{"kind": "hook", "event": "PreToolUse:Edit", "hook": "reuse_guard.py", "exits": [0], "n": 30, "median_ms": 73.9, "p90_ms": 604.0, "min_ms": 62.3, "mean_ms": 172.7}
+{"kind": "event", "event": "PreToolUse:Edit", "hooks": 6, "sum_of_medians_ms": 396.6, "parallel": {"n": 30, "median_ms": 109.2, "p90_ms": 700.1, "min_ms": 95.7, "mean_ms": 306.3}}
+{"kind": "hook", "event": "UserPromptSubmit", "hook": "hippo_context_cached.py", "exits": [0], "n": 30, "median_ms": 1245.9, "p90_ms": 3466.3, "min_ms": 860.2, "mean_ms": 1688.3}
+{"kind": "hook", "event": "UserPromptSubmit", "hook": "triage-prompt.js", "exits": [0], "n": 30, "median_ms": 133.0, "p90_ms": 590.5, "min_ms": 43.4, "mean_ms": 309.0}
+{"kind": "hook", "event": "UserPromptSubmit", "hook": "check-skill-references.js", "exits": [0], "n": 30, "median_ms": 49.2, "p90_ms": 612.3, "min_ms": 42.6, "mean_ms": 279.8}
+{"kind": "hook", "event": "UserPromptSubmit", "hook": "jev-trigger.js", "exits": [0], "n": 30, "median_ms": 48.7, "p90_ms": 646.7, "min_ms": 41.2, "mean_ms": 277.1}
+{"kind": "hook", "event": "UserPromptSubmit", "hook": "neon-route.js", "exits": [0], "n": 30, "median_ms": 48.5, "p90_ms": 561.6, "min_ms": 41.5, "mean_ms": 159.9}
+{"kind": "hook", "event": "UserPromptSubmit", "hook": "resource_tripwire.py", "exits": [0], "n": 30, "median_ms": 60.4, "p90_ms": 591.0, "min_ms": 50.8, "mean_ms": 190.0}
+{"kind": "hook", "event": "UserPromptSubmit", "hook": "human_voice.py", "exits": [0], "n": 30, "median_ms": 69.4, "p90_ms": 601.3, "min_ms": 59.7, "mean_ms": 243.4}
+{"kind": "event", "event": "UserPromptSubmit", "hooks": 7, "sum_of_medians_ms": 1655.1, "parallel": {"n": 30, "median_ms": 1498.2, "p90_ms": 3395.7, "min_ms": 896.6, "mean_ms": 1795.6}}
+{"kind": "hook", "event": "Stop", "hook": "keep_going.py", "exits": [0], "n": 30, "median_ms": 85.9, "p90_ms": 634.8, "min_ms": 66.6, "mean_ms": 279.1}
+{"kind": "hook", "event": "Stop", "hook": "reply_check.py", "exits": [0], "n": 30, "median_ms": 80.4, "p90_ms": 612.6, "min_ms": 67.5, "mean_ms": 258.3}
+{"kind": "event", "event": "Stop", "hooks": 2, "sum_of_medians_ms": 166.2, "parallel": {"n": 30, "median_ms": 90.2, "p90_ms": 649.7, "min_ms": 73.4, "mean_ms": 334.9}}
+{"kind": "hook", "event": "SessionStart:startup", "hook": "hippo last-sleep", "exits": [0], "n": 30, "median_ms": 1954.8, "p90_ms": 6097.9, "min_ms": 1042.5, "mean_ms": 3033.0}
+{"kind": "hook", "event": "SessionStart:startup", "hook": "hippo session-rules", "exits": [0], "n": 30, "median_ms": 2031.6, "p90_ms": 4915.3, "min_ms": 1008.8, "mean_ms": 2724.6}
+{"kind": "hook", "event": "SessionStart:startup", "hook": "hippo_context_cached.py", "exits": [0], "n": 30, "median_ms": 91.7, "p90_ms": 588.7, "min_ms": 60.4, "mean_ms": 350.4}
+{"kind": "hook", "event": "SessionStart:startup", "hook": "sync-new-skills.js", "exits": [0], "n": 30, "median_ms": 1521.6, "p90_ms": 4256.3, "min_ms": 584.0, "mean_ms": 2150.1}
+{"kind": "event", "event": "SessionStart:startup", "hooks": 4, "sum_of_medians_ms": 5599.7, "parallel": {"n": 30, "median_ms": 4051.0, "p90_ms": 7718.6, "min_ms": 1686.6, "mean_ms": 4687.0}}

@@ -1,0 +1,5 @@
+{"kind": "startup", "probe": "python -c pass", "n": 40, "median_ms": 49.8, "p90_ms": 65.5, "min_ms": 41.5, "mean_ms": 66.4}
+{"kind": "startup", "probe": "python -I -S -c pass", "n": 40, "median_ms": 26.7, "p90_ms": 560.7, "min_ms": 22.3, "mean_ms": 120.8}
+{"kind": "startup", "probe": "node -e 0", "n": 40, "median_ms": 45.5, "p90_ms": 54.0, "min_ms": 39.1, "mean_ms": 132.2}
+{"kind": "startup", "probe": "git bash -c true", "n": 40, "median_ms": 49.3, "p90_ms": 673.1, "min_ms": 39.5, "mean_ms": 187.3}
+{"kind": "startup", "probe": "findstr.exe (native)", "n": 40, "median_ms": 19.0, "p90_ms": 587.3, "min_ms": 14.6, "mean_ms": 105.8}

@@ -78,5 +78,8 @@
 /docs/plans/*.proposed.md
 /docs/plans/*.settings.json
 /docs/plans/*.agent.md
+/docs/agent-text-audit-2026-12-05/
+/docs/x-posts-2026-12-06/sources/
+/docs/**/__pycache__/
 /scripts/hooks/suggest-compact.js
 /scripts/test-comment-budget.js

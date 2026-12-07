@@ -1,0 +1,4 @@
+{"kind": "hippo", "probe": "node -e 0", "n": 20, "median_ms": 761.4, "p90_ms": 1533.8, "min_ms": 88.9, "mean_ms": 746.8}
+{"kind": "hippo", "probe": "node: import dist/cli.js only", "n": 20, "median_ms": 913.7, "p90_ms": 4138.1, "min_ms": 791.6, "mean_ms": 1779.6}
+{"kind": "hippo", "probe": "node hippo.js --version", "n": 20, "median_ms": 1063.4, "p90_ms": 2667.4, "min_ms": 850.3, "mean_ms": 1447.2}
+{"kind": "hippo", "probe": "node hippo.js context --pinned-only (recall from stdin)", "n": 20, "median_ms": 1217.0, "p90_ms": 1683.3, "min_ms": 979.3, "mean_ms": 1385.4}
