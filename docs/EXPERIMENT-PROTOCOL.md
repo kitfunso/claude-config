@@ -509,3 +509,11 @@ Expected 120 requests and about 300k input tokens, about 2,500 neurons.
 | Clef-flash | 2026-10-15 | 120: round 1 of cj4, bm4, ml2 and post-fix round 2 of bm4 | 0.908 / 0.417 / 0.283 | 0.722 / 0.333 | 0.833 / 0.167 | 2 of 4 (Clef fails bm4-r2 and ml2, Opus passes them) | 3,197 neurons, 390,776 input tokens, free | **NO**: fails all three rules; Opus stays the only G5 reader |
 
 Rows: `C:/z0-runs/s9/j5-rows.jsonl`; numbers from `node C:/z0-runs/s9/g5-compare.mjs C:/z0-runs/s9/j5-rows.jsonl`. Clef labelled 73 of 120 pairs `na` (off the rule); Opus labelled none `na`.
+
+## Campaign J6: Clef-flash against the best free option in ten decision families (declared 2026-12-07, before its model calls)
+
+**Decision it feeds.** Keith asked for data on whether a decision model belongs anywhere in our coding work. The prereg, its two amendments and the outside bias review are in `C:/Users/skf_s/Documents/decision-models-2026-12-07/falsify/` (`prereg.md`, `prereg-review.md`). Resume from `STATE.md` in that folder.
+
+**Rules in short.** Three outcomes (PASS, FAIL, INCONCLUSIVE). A pass needs a balanced-accuracy gain of +0.10 or more over the best free arm chosen on dev, a 95% cluster-bootstrap interval above 0, latency under the family budget, perturbation flips at 5% or less, a non-Claude second-label kappa of 0.6 or more, and Holm correction. Arm C lets the free rule decide and Clef overturn its flag.
+
+**Numbers.** `python -I -X utf8 analyze.py` writes `results/summary.json`; `python -I -X utf8 report.py` writes `j6-report.html`. `pins.txt` holds the sha256 of every case file, pack and hook source.

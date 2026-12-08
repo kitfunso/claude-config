@@ -447,3 +447,8 @@ Re-read the draft against this list before sending. Sentence length and active v
 ---
 
 Project-specific rules live in each project's own `CLAUDE.md` (e.g. `C:/Users/skf_s/Quantamental/CLAUDE.md`). Do not re-encode project rules here.
+
+## Brief coverage
+Be lazy about the code, never about the brief. Before you say a coding task is done, list each behaviour, message, edge case and number that the brief states. For each item, name the test that checks it and run that test. If no test checks an item, add one.
+
+Pairs with ponytail (on since 8 Dec 2026). Evidence: `Documents/ponytail-ab-2026-12-07/design.md` round 2. Set 2026-12-08 (probation).

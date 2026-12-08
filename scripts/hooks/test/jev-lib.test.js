@@ -8,7 +8,7 @@ const path = require('path');
 // Pin the paid-Jev path and a temp counter so tests never touch the live Clef budget.
 process.env.JEV_PROVIDER = 'jev';
 process.env.CLEF_STATE_DIR = fs.mkdtempSync(path.join(os.tmpdir(), 'clef-test-'));
-const { ask, lint, provider, neuronsUsed } = require('../lib/jev');
+const { ask, lint, provider, neuronsUsed, NEURONS_PER_MTOK } = require('../lib/jev');
 
 const GOOD = {
   risky: {
@@ -106,7 +106,7 @@ test('clef calls unwrap the result envelope and count neurons; a spent allocatio
   const fetcher = async () => ({ ok: true, status: 200, json: async () => ({ result: { answers: { risky: { noul: 0.2 } }, usage: { input_tokens: 1000000 } } }) });
   const first = await ask('s', GOOD, { apiKey: 'test', fetcher });
   assert.strictEqual(first.answers.risky.noul, 0.2);
-  assert.ok(Math.abs(neuronsUsed() - 8182) < 1);
+  assert.ok(Math.abs(neuronsUsed() - NEURONS_PER_MTOK['clef-flash']) < 1);
   let called = false;
   const second = await ask('s', GOOD, { apiKey: 'test', fetcher: async () => { called = true; } });
   Object.assign(process.env, { JEV_PROVIDER: 'jev' });

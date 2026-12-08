@@ -12,8 +12,8 @@ const MODEL = 'jev-1.13.0';
 const NO_MATCH =/^(none|other|no_match|neither|unknown|not_applicable)/i;
 const PATH = /`([^`]+)`/g;
 
-// Workers AI price in neurons per million input tokens, read 2026-10-03; output is free.
-const NEURONS_PER_MTOK = { 'clef-flash': 8182, clef: 21818 };
+// Workers AI price in neurons per million input tokens, read 2026-12-07; output is free.
+const NEURONS_PER_MTOK = { 'clef-flash': 3455, clef: 21818 };
 const LOCAL_URL = 'http://127.0.0.1:8787/ai/run/clef-flash';
 const STATE_DIR = process.env.CLEF_STATE_DIR || path.join(os.homedir(), '.claude', 'state');
 const WRANGLER_TOML = path.join(os.homedir(), '.wrangler', 'config', 'default.toml');
