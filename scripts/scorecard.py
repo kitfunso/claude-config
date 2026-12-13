@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Weekly scorecard for the Claude Code config in ~/.claude: seven metrics, each scored 0..1, averaged into a score out of 100.
+"""Weekly scorecard for the Claude Code config in ~/.claude: eight metrics, each scored 0..1, averaged into a score out of 100.
 
 Usage: python scorecard.py [--days 7] [--no-fetch]
 Appends one JSON line to ~/.claude/scorecard/history.jsonl, writes scorecard-YYYY-MM-DD.html beside it, prints a summary.
@@ -16,6 +16,7 @@ import re
 import statistics
 import subprocess
 import sys
+import urllib.parse
 from collections import Counter
 from dataclasses import dataclass
 from datetime import date, datetime, timedelta, timezone
@@ -29,8 +30,10 @@ CLAUDE = Path.home() / ".claude"
 HOOKS = CLAUDE / "scripts" / "hooks"
 OUT = CLAUDE / "scorecard"
 REPLY_LOG = CLAUDE / "state" / "reply_check.jsonl"
+REVIEW_LEDGER = CLAUDE / "review-ledger"
 BASELINE_DAYS = 28
 PROBATION_DAYS = 30
+LOOP_ROUNDS = 5
 
 
 @dataclass(frozen=True)
@@ -58,6 +61,8 @@ GOALS = (
          "Cost per task should not creep; 1.5 times the prior four weeks is a regression to chase."),
     Goal("probation", "Probation rules past 30 days", 1.0, 0.0, "{:.0%}",
          "A probation rule gets 30 days, then the monthly audit drops it or makes it permanent."),
+    Goal("review_loops", "Branches with 5 or more Codex rounds", 3, 0, "{:.0f}",
+         "Five rounds on one branch means new edge cases in the same part: cut or simplify that part (13 Dec rule)."),
 )
 RULE_CHECKS = {
     "Capability Existence": ("check_skill_references.py",),
@@ -348,6 +353,18 @@ def probation_metric(files: list[Path], today: date, replies: list[dict] | None)
                   details=details or ("no probation rules",))
 
 
+def review_metric(root: Path, start: datetime) -> Result:
+    """Counts the branches with a Codex round in the window whose review has reached LOOP_ROUNDS rounds."""
+    active = []
+    for path in sorted(root.glob("*/*.json")):
+        rounds = json.loads(path.read_text(encoding="utf-8")).get("rounds", [])
+        if any(r.get("at") and parse_ts(r["at"]) >= start for r in rounds):
+            active.append((len(rounds), f"{path.parent.name} {urllib.parse.unquote(path.stem)}"))
+    loops = sum(n >= LOOP_ROUNDS for n, _ in active)
+    details = tuple(f"{name}: {n} rounds{', a loop to simplify' if n >= LOOP_ROUNDS else ''}" for n, name in sorted(active, reverse=True))
+    return Result(float(loops), f"{loops} of {len(active)} branches", details=details or ("no Codex rounds in the window",))
+
+
 def collect(now: datetime, days: int, fetch: bool) -> dict[str, Result]:
     """Every metric's Result, keyed like GOALS."""
     start = now - timedelta(days=days)
@@ -365,6 +382,7 @@ def collect(now: datetime, days: int, fetch: bool) -> dict[str, Result]:
         "evals": eval_metric(CLAUDE / "skills"),
         "spend": spend_metric(window, prior, cost_between(start, None), cost_between(base, start)),
         "probation": probation_metric(rule_files, now.astimezone().date(), recent[0] if recent else None),
+        "review_loops": review_metric(REVIEW_LEDGER, start),
     }
 
 
@@ -389,7 +407,7 @@ ul{margin:0;padding-left:20px}
 .foot{font-size:13px;margin-top:28px}
 </style></head><body>
 <h1>Config scorecard: $total/100</h1>
-<p class="sub">$window. Seven metrics with equal weight; each scores 0 at its floor and 1 at its target.</p>
+<p class="sub">$window. Eight metrics with equal weight; each scores 0 at its floor and 1 at its target.</p>
 <table><tr><th>Metric</th><th>Value</th><th>Target</th><th>Score</th></tr>
 $rows
 </table>

@@ -82,8 +82,21 @@ def test_overall_is_the_equal_weight_mean_out_of_100() -> None:
     assert sc.overall([1, 0, 0.5, 1, 1, 0, 0]) == pytest.approx(50)
 
 
-def test_goals_are_seven_with_a_band_to_score_across() -> None:
-    assert len(GOAL) == 7
+def test_review_loops_count_only_branches_active_in_the_window(tmp_path: Path) -> None:
+    def ledger(name: str, stamps: list[str]) -> None:
+        (tmp_path / "o__r").mkdir(exist_ok=True)
+        (tmp_path / "o__r" / name).write_text(json.dumps({"rounds": [{"n": i + 1, "at": s} for i, s in enumerate(stamps)]}), encoding="utf-8")
+    ledger("fix%2Floop.json", ["2026-09-10T00:00:00Z"] * 4 + ["2026-09-18T00:00:00Z"])
+    ledger("fix%2Fshort.json", ["2026-09-18T00:00:00Z"] * 2)
+    ledger("fix%2Fold.json", ["2026-09-01T00:00:00Z"] * 9)
+    result = sc.review_metric(tmp_path, WEEK_START)
+    assert (result.value, result.shown) == (1.0, "1 of 2 branches")
+    assert result.details[0] == "o__r fix/loop: 5 rounds, a loop to simplify"
+    assert sc.review_metric(tmp_path / "none", WEEK_START).details == ("no Codex rounds in the window",)
+
+
+def test_goals_are_eight_with_a_band_to_score_across() -> None:
+    assert len(GOAL) == 8
     assert all(g.floor != g.target for g in sc.GOALS)
     assert sc.goal_text(GOAL["approvals"]) == "at most 10"
     assert sc.goal_text(GOAL["reply_check"]) == "at least 95%"
