@@ -1,0 +1,25 @@
+codex
+The build and eight focused tests passed, but the MCP Docker image cannot start with the new launcher. The eager package-root lookup also breaks downstream applications that bundle the public API.
+
+Full review comments:
+
+- [P1] Build the CLI bundle in the MCP Docker image — bin\hippo.js:21-21
+  `deploy/mcp/Dockerfile:15` compiles with `tsc` only, but its entrypoint at line 30 runs `bin/hippo.js mcp`. The image therefore lacks `dist/bundle/cli.js` and exits with `ERR_MODULE_NOT_FOUND` before starting the MCP server. Copy the Rolldown configuration and bundle inputs into the build stage and generate the bundle there, as required by [AGENTS.md:29](AGENTS.md#L29).
+
+- [P2] Defer package-root validation until an asset is needed — src\host\package-root.ts:22-22
+  The public `hippo-memory` entry imports the SQLite executor, which now evaluates this lookup immediately. When a downstream application bundles Hippo, `import.meta.url` points into that application and the lookup rejects its package name. I reproduced this with a Rolldown consumer importing only `estimateTokens`: the previous executor worked, while this version threw before the call. Resolve the package root lazily when a worker or packaged asset is actually needed to preserve the public API ([AGENTS.md:20](AGENTS.md#L20)).
+
+- [P3] Register the dashboard close listener before teardown — tests\surface\bundle.process.test.ts:121-124
+  If the dashboard exits before printing its banner, `afterEach` registers the `close` listener after the event has already fired. The cleanup promise then never resolves, adding a hook timeout to the original startup failure. Create the close promise immediately after spawning the process, as `hippoServe` does in `tests/_helpers/spawn-hippo.ts`, and await that existing promise during teardown.
+The build and eight focused tests passed, but the MCP Docker image cannot start with the new launcher. The eager package-root lookup also breaks downstream applications that bundle the public API.
+
+Full review comments:
+
+- [P1] Build the CLI bundle in the MCP Docker image — bin\hippo.js:21-21
+  `deploy/mcp/Dockerfile:15` compiles with `tsc` only, but its entrypoint at line 30 runs `bin/hippo.js mcp`. The image therefore lacks `dist/bundle/cli.js` and exits with `ERR_MODULE_NOT_FOUND` before starting the MCP server. Copy the Rolldown configuration and bundle inputs into the build stage and generate the bundle there, as required by [AGENTS.md:29](AGENTS.md#L29).
+
+- [P2] Defer package-root validation until an asset is needed — src\host\package-root.ts:22-22
+  The public `hippo-memory` entry imports the SQLite executor, which now evaluates this lookup immediately. When a downstream application bundles Hippo, `import.meta.url` points into that application and the lookup rejects its package name. I reproduced this with a Rolldown consumer importing only `estimateTokens`: the previous executor worked, while this version threw before the call. Resolve the package root lazily when a worker or packaged asset is actually needed to preserve the public API ([AGENTS.md:20](AGENTS.md#L20)).
+
+- [P3] Register the dashboard close listener before teardown — tests\surface\bundle.process.test.ts:121-124
+  If the dashboard exits before printing its banner, `afterEach` registers the `close` listener after the event has already fired. The cleanup promise then never resolves, adding a hook timeout to the original startup failure. Create the close promise immediately after spawning the process, as `hippoServe` does in `tests/_helpers/spawn-hippo.ts`, and await that existing promise during teardown.

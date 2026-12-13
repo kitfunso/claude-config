@@ -1,0 +1,43 @@
+codex
+The build, test typecheck and 15 focused tests passed. The change nevertheless breaks the MCP Docker entrypoint and bundled package consumers, and leaves gaps in the startup and freshness checks.
+
+Full review comments:
+
+- [P1] Build the bundle in the MCP Docker image — bin\hippo.js:21-21
+  `deploy/mcp/Dockerfile:15` runs only the two TypeScript compilers, then its entrypoint invokes `/app/bin/hippo.js mcp`. Neither compiler produces the newly required bundle, so every container built from this Dockerfile exits with `ERR_MODULE_NOT_FOUND` before starting the MCP server. Include the Rolldown build and its configuration in the image build stage, as required by [AGENTS.md:29](AGENTS.md#L29).
+
+- [P2] Avoid resolving the package root on public API import — src\host\package-root.ts:22-22
+  Bundling `hippo-memory` into another Node application makes `import.meta.url` point into the consuming application. The eager lookup then throws because that application's manifest has a different name. I reproduced this with a Rolldown consumer importing only `tokenize`: the parent revision returned `['hello', 'world']`, while this revision threw during import. Defer package-root resolution until an operation actually needs Hippo's installed files, preserving the public API required by [AGENTS.md:20](AGENTS.md#L20).
+
+- [P2] Keep startup checks on the shipped CLI entrypoint — scripts\checks\check-cli-start.mjs:144-144
+  The new `entryOf` and `verbProbes` paths run `dist/cli.js` directly for help and every verb. The gate reported 36 modules for `--help`, but tracing the shipped command showed three bundle files. A startup regression confined to the launcher or a verb-specific bundle chunk can now pass the gate because only the version and pinned-context probes exercise the launcher. Keep the source-module checks and add equivalent coverage of the shipped entrypoint described in [AGENTS.md:29](AGENTS.md#L29).
+
+- [P2] Disable embeddings in the build's hook probe — scripts\checks\check-cli-start.mjs:97-99
+  The new build-time `remember` command uses the default automatic embedding provider. With Transformers.js installed, I confirmed that this seed invokes the MiniLM feature-extraction pipeline. `probeEnv` also strips `HIPPO_MODEL_CACHE`, removing the setting that disables remote model downloads. Builds with the optional dependency installed can therefore fetch model weights or wait on network failures just to check CLI startup. Disable embeddings in the temporary store before seeding it.
+
+- [P3] Include Rolldown configuration in bundle freshness checks — tests\_build-freshness.ts:44-52
+  `staleBundle` compares only the entry files against emitted JavaScript outside the bundle. Changing `rolldown.config.mjs` or `scripts/lib/bundle-inputs.mjs` without changing TypeScript leaves those timestamps untouched, so process tests can pass against a bundle produced by the previous configuration. Include both build inputs in the freshness comparison so direct Vitest runs reject stale output.
+
+- [P3] Register the dashboard close listener before teardown — tests\surface\bundle.process.test.ts:121-125
+  If the dashboard exits before printing its banner, `waitFor` times out and teardown registers its `close` listener after the event has already fired. The cleanup promise then never resolves, adding a teardown timeout to the original failure. Create the close promise immediately after spawning the child, as `hippoServe` already does.
+The build, test typecheck and 15 focused tests passed. The change nevertheless breaks the MCP Docker entrypoint and bundled package consumers, and leaves gaps in the startup and freshness checks.
+
+Full review comments:
+
+- [P1] Build the bundle in the MCP Docker image — bin\hippo.js:21-21
+  `deploy/mcp/Dockerfile:15` runs only the two TypeScript compilers, then its entrypoint invokes `/app/bin/hippo.js mcp`. Neither compiler produces the newly required bundle, so every container built from this Dockerfile exits with `ERR_MODULE_NOT_FOUND` before starting the MCP server. Include the Rolldown build and its configuration in the image build stage, as required by [AGENTS.md:29](AGENTS.md#L29).
+
+- [P2] Avoid resolving the package root on public API import — src\host\package-root.ts:22-22
+  Bundling `hippo-memory` into another Node application makes `import.meta.url` point into the consuming application. The eager lookup then throws because that application's manifest has a different name. I reproduced this with a Rolldown consumer importing only `tokenize`: the parent revision returned `['hello', 'world']`, while this revision threw during import. Defer package-root resolution until an operation actually needs Hippo's installed files, preserving the public API required by [AGENTS.md:20](AGENTS.md#L20).
+
+- [P2] Keep startup checks on the shipped CLI entrypoint — scripts\checks\check-cli-start.mjs:144-144
+  The new `entryOf` and `verbProbes` paths run `dist/cli.js` directly for help and every verb. The gate reported 36 modules for `--help`, but tracing the shipped command showed three bundle files. A startup regression confined to the launcher or a verb-specific bundle chunk can now pass the gate because only the version and pinned-context probes exercise the launcher. Keep the source-module checks and add equivalent coverage of the shipped entrypoint described in [AGENTS.md:29](AGENTS.md#L29).
+
+- [P2] Disable embeddings in the build's hook probe — scripts\checks\check-cli-start.mjs:97-99
+  The new build-time `remember` command uses the default automatic embedding provider. With Transformers.js installed, I confirmed that this seed invokes the MiniLM feature-extraction pipeline. `probeEnv` also strips `HIPPO_MODEL_CACHE`, removing the setting that disables remote model downloads. Builds with the optional dependency installed can therefore fetch model weights or wait on network failures just to check CLI startup. Disable embeddings in the temporary store before seeding it.
+
+- [P3] Include Rolldown configuration in bundle freshness checks — tests\_build-freshness.ts:44-52
+  `staleBundle` compares only the entry files against emitted JavaScript outside the bundle. Changing `rolldown.config.mjs` or `scripts/lib/bundle-inputs.mjs` without changing TypeScript leaves those timestamps untouched, so process tests can pass against a bundle produced by the previous configuration. Include both build inputs in the freshness comparison so direct Vitest runs reject stale output.
+
+- [P3] Register the dashboard close listener before teardown — tests\surface\bundle.process.test.ts:121-125
+  If the dashboard exits before printing its banner, `waitFor` times out and teardown registers its `close` listener after the event has already fired. The cleanup promise then never resolves, adding a teardown timeout to the original failure. Create the close promise immediately after spawning the child, as `hippoServe` already does.

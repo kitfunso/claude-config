@@ -1,0 +1,19 @@
+codex
+The build, lint checks and focused test suites passed. A separate comparison against the parent commit reproduced a missed pin refresh under a delayed ledger write. The path cache also weakens the project-store identity check during an in-flight request.
+
+Full review comments:
+
+- [P2] Preserve session ordering when a combined ledger write runs late — src\api\prompt-hook.ts:390-395
+  Combining the skip and recall rows gives them one 150 ms budget in `budgetedLedger.recordTurn`. When that expires, the session queue releases the next turn before the skip is visible to its reader. I reproduced this with a 210 ms delayed writer and `refreshTurns: 1`: the parent commit recorded `inject, skip, inject`, while this commit recorded `inject, skip, skip`, omitting the scheduled pin refresh. Keep the combined write, but make the next session decision account for its pending skip. See [AGENTS.md:97](AGENTS.md#L97).
+
+- [P2] Revalidate the served project after reading the request body — src\surface\server\prompt-hook-target.ts:80-81
+  On a project server, `keyReader()` can cache the served store's path before `handleContextPrompt()` awaits the request body. If that `.hippo` directory is replaced by a junction to another initialized store during the wait, `servedProject()` now accepts the cached path instead of returning the previous 403. The subsequent configuration reads and store opens can then refer to different directories. Resolve the project afresh at this authorization check and reuse that result for the remaining store bindings.
+The build, lint checks and focused test suites passed. A separate comparison against the parent commit reproduced a missed pin refresh under a delayed ledger write. The path cache also weakens the project-store identity check during an in-flight request.
+
+Full review comments:
+
+- [P2] Preserve session ordering when a combined ledger write runs late — src\api\prompt-hook.ts:390-395
+  Combining the skip and recall rows gives them one 150 ms budget in `budgetedLedger.recordTurn`. When that expires, the session queue releases the next turn before the skip is visible to its reader. I reproduced this with a 210 ms delayed writer and `refreshTurns: 1`: the parent commit recorded `inject, skip, inject`, while this commit recorded `inject, skip, skip`, omitting the scheduled pin refresh. Keep the combined write, but make the next session decision account for its pending skip. See [AGENTS.md:97](AGENTS.md#L97).
+
+- [P2] Revalidate the served project after reading the request body — src\surface\server\prompt-hook-target.ts:80-81
+  On a project server, `keyReader()` can cache the served store's path before `handleContextPrompt()` awaits the request body. If that `.hippo` directory is replaced by a junction to another initialized store during the wait, `servedProject()` now accepts the cached path instead of returning the previous 403. The subsequent configuration reads and store opens can then refer to different directories. Resolve the project afresh at this authorization check and reuse that result for the remaining store bindings.

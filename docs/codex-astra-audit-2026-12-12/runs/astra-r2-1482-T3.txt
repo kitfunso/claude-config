@@ -1,0 +1,25 @@
+codex
+The compile cache works, and the build, bundle tests and packed CLI smoke test passed. The default prompt hook still loads the server chunk, however, and the new startup check masks that failure.
+
+Full review comments:
+
+- [P1] Include Codex wrapper repair in the hook chunk — scripts\lib\bundle-inputs.mjs:6-13
+  The default `context` command enables `repairsCodexWrapper` (`src/surface/cli/verbs/memory.ts:292`), so `src/cli.ts:155` imports the wrapper even when Codex is not installed. Its omission from `HOOK_PATH` pulls in `rest.js` on every normal prompt. I reproduced this with the installed hook command: it loaded `node:http`, `node:dns`, `node:tls` and the other network modules this split was meant to avoid. Include the wrapper in the hook chunk while preserving its existing repair behaviour ([AGENTS.md:20](AGENTS.md#L20)).
+
+- [P2] Measure the default hook environment in the startup check — scripts\checks\check-cli-start.mjs:106-107
+  The new builtin check inherits `HIPPO_SKIP_AUTO_INTEGRATIONS=1` from `probeEnv` at line 50, bypassing wrapper repair. The build passed with nine builtins, but running the same isolated probe without that override loaded eighteen. Measure the default hook path in the temporary home so the check catches server imports that reach real prompts through automatic integrations.
+
+- [P3] Remove the redundant static dependency traversal — rolldown.config.mjs:7-15
+  Rolldown already includes captured modules' dependencies recursively by default. I generated the bundle using a group that matched only the `HOOK_PATH` roots and obtained byte-identical output for all 76 chunks. The manual traversal duplicates that work, and its module-level cache retains the first dependency graph if the config is reused for another build. Match the roots directly and let Rolldown follow their dependencies.
+The compile cache works, and the build, bundle tests and packed CLI smoke test passed. The default prompt hook still loads the server chunk, however, and the new startup check masks that failure.
+
+Full review comments:
+
+- [P1] Include Codex wrapper repair in the hook chunk — scripts\lib\bundle-inputs.mjs:6-13
+  The default `context` command enables `repairsCodexWrapper` (`src/surface/cli/verbs/memory.ts:292`), so `src/cli.ts:155` imports the wrapper even when Codex is not installed. Its omission from `HOOK_PATH` pulls in `rest.js` on every normal prompt. I reproduced this with the installed hook command: it loaded `node:http`, `node:dns`, `node:tls` and the other network modules this split was meant to avoid. Include the wrapper in the hook chunk while preserving its existing repair behaviour ([AGENTS.md:20](AGENTS.md#L20)).
+
+- [P2] Measure the default hook environment in the startup check — scripts\checks\check-cli-start.mjs:106-107
+  The new builtin check inherits `HIPPO_SKIP_AUTO_INTEGRATIONS=1` from `probeEnv` at line 50, bypassing wrapper repair. The build passed with nine builtins, but running the same isolated probe without that override loaded eighteen. Measure the default hook path in the temporary home so the check catches server imports that reach real prompts through automatic integrations.
+
+- [P3] Remove the redundant static dependency traversal — rolldown.config.mjs:7-15
+  Rolldown already includes captured modules' dependencies recursively by default. I generated the bundle using a group that matched only the `HOOK_PATH` roots and obtained byte-identical output for all 76 chunks. The manual traversal duplicates that work, and its module-level cache retains the first dependency graph if the config is reused for another build. Match the roots directly and let Rolldown follow their dependencies.

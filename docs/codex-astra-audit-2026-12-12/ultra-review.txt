@@ -1,0 +1,43 @@
+codex
+The build, test type-check and 33 focused process tests passed under the default environment. Separate checks reproduced the broken MCP image layout, a public API import regression in bundled applications and a dashboard test failure with parentheses in the temporary path.
+
+Full review comments:
+
+- [P1] Build the CLI bundle in the MCP Docker image — bin/hippo.js:21-21
+  `deploy/mcp/Dockerfile:15` runs only the two TypeScript compilations, but its entrypoint at line 30 launches `bin/hippo.js mcp`. The image therefore lacks the newly required `dist/bundle/cli.js`. I reproduced `ERR_MODULE_NOT_FOUND` with that file layout. Include the Rolldown configuration and build step in the image, or launch the unbundled CLI directly. [AGENTS.md:29](AGENTS.md#L29)
+
+- [P2] Avoid resolving the package root during public API imports — src/host/package-root.ts:22-22
+  When a Node application bundles `hippo-memory` into its own ESM output, `import.meta.url` points inside the application. The eager lookup reaches its manifest and throws before even `estimateTokens` can run. I reproduced this by bundling `dist/index.js` with Rolldown under another package; the parent commit worked. Defer package-root resolution until a worker or package asset actually needs it. [AGENTS.md:20](AGENTS.md#L20)
+
+- [P2] Disable embeddings when seeding the build-time hook probe — scripts/checks/check-cli-start.mjs:97-99
+  With the optional Transformers package installed, this `remember` call starts an embedding through `remember-local.ts:125-127`. The temporary store defaults to automatic embeddings, and `probeEnv` strips `HIPPO_MODEL_CACHE`, which normally prevents remote downloads. I confirmed the seed requests the model pipeline with remote loading enabled. A cold `npm run build` can now download model weights even on a machine configured for offline use. Disable embeddings in the probe store before seeding it.
+
+- [P3] Include bundler configuration in the freshness check — tests/_build-freshness.ts:45-49
+  `staleBundle` compares the entry timestamps only against JavaScript outside the bundle. Editing `rolldown.config.mjs` or changing an input path in `scripts/lib/bundle-inputs.mjs` without changing its key leaves those timestamps untouched, so a direct Vitest run can pass against the previous bundle. Include both build inputs in the freshness calculation.
+
+- [P3] Handle parentheses in the dashboard ticket file path — tests/surface/bundle.process.test.ts:139-139
+  The non-greedy match stops at the first closing parenthesis in the path. I reproduced an `ENOENT` failure in this test with `TEMP` set to a directory named `Temp (1)`, even though the dashboard started successfully. Read `dashboard.url` from the known test store or match the closing parenthesis at the end of the banner line.
+
+- [P3] Register the dashboard close listener immediately after spawn — tests/surface/bundle.process.test.ts:121-124
+  If the dashboard exits before printing its banner, the child has already emitted `close` by the time `afterEach` registers this listener. Cleanup then waits for an event that cannot recur, adding a second timeout to the original startup failure. Create the close promise immediately after spawning, as `hippoServe` does in `tests/_helpers/spawn-hippo.ts:73`.
+The build, test type-check and 33 focused process tests passed under the default environment. Separate checks reproduced the broken MCP image layout, a public API import regression in bundled applications and a dashboard test failure with parentheses in the temporary path.
+
+Full review comments:
+
+- [P1] Build the CLI bundle in the MCP Docker image — bin/hippo.js:21-21
+  `deploy/mcp/Dockerfile:15` runs only the two TypeScript compilations, but its entrypoint at line 30 launches `bin/hippo.js mcp`. The image therefore lacks the newly required `dist/bundle/cli.js`. I reproduced `ERR_MODULE_NOT_FOUND` with that file layout. Include the Rolldown configuration and build step in the image, or launch the unbundled CLI directly. [AGENTS.md:29](AGENTS.md#L29)
+
+- [P2] Avoid resolving the package root during public API imports — src/host/package-root.ts:22-22
+  When a Node application bundles `hippo-memory` into its own ESM output, `import.meta.url` points inside the application. The eager lookup reaches its manifest and throws before even `estimateTokens` can run. I reproduced this by bundling `dist/index.js` with Rolldown under another package; the parent commit worked. Defer package-root resolution until a worker or package asset actually needs it. [AGENTS.md:20](AGENTS.md#L20)
+
+- [P2] Disable embeddings when seeding the build-time hook probe — scripts/checks/check-cli-start.mjs:97-99
+  With the optional Transformers package installed, this `remember` call starts an embedding through `remember-local.ts:125-127`. The temporary store defaults to automatic embeddings, and `probeEnv` strips `HIPPO_MODEL_CACHE`, which normally prevents remote downloads. I confirmed the seed requests the model pipeline with remote loading enabled. A cold `npm run build` can now download model weights even on a machine configured for offline use. Disable embeddings in the probe store before seeding it.
+
+- [P3] Include bundler configuration in the freshness check — tests/_build-freshness.ts:45-49
+  `staleBundle` compares the entry timestamps only against JavaScript outside the bundle. Editing `rolldown.config.mjs` or changing an input path in `scripts/lib/bundle-inputs.mjs` without changing its key leaves those timestamps untouched, so a direct Vitest run can pass against the previous bundle. Include both build inputs in the freshness calculation.
+
+- [P3] Handle parentheses in the dashboard ticket file path — tests/surface/bundle.process.test.ts:139-139
+  The non-greedy match stops at the first closing parenthesis in the path. I reproduced an `ENOENT` failure in this test with `TEMP` set to a directory named `Temp (1)`, even though the dashboard started successfully. Read `dashboard.url` from the known test store or match the closing parenthesis at the end of the banner line.
+
+- [P3] Register the dashboard close listener immediately after spawn — tests/surface/bundle.process.test.ts:121-124
+  If the dashboard exits before printing its banner, the child has already emitted `close` by the time `afterEach` registers this listener. Cleanup then waits for an event that cannot recur, adding a second timeout to the original startup failure. Create the close promise immediately after spawning, as `hippoServe` does in `tests/_helpers/spawn-hippo.ts:73`.

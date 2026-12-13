@@ -1,0 +1,25 @@
+codex
+The build and all eight focused tests passed, but the MCP Docker image cannot start with the new entrypoint. Bundling the public SDK into another application also causes a reproducible import failure.
+
+Full review comments:
+
+- [P1] Build the CLI bundle in the MCP Docker image — bin/hippo.js:21-21
+  `deploy/mcp/Dockerfile:15` runs only the two TypeScript compilation steps, but its entrypoint at line 30 runs `bin/hippo.js mcp`. The image therefore lacks `dist/bundle/cli.js` and exits with `ERR_MODULE_NOT_FOUND` before starting the MCP server. Copy the Rolldown configuration and its input definition into the build stage and run the bundler there, as required by [AGENTS.md:29](AGENTS.md#L29).
+
+- [P2] Defer package-root validation for bundled SDK consumers — src/host/package-root.ts:22-22
+  Resolving `PACKAGE_ROOT` at module initialization breaks applications that bundle the public SDK. I reproduced this with a Rolldown consumer importing only `createMemory` from `hippo-memory`: the new code reads the application's manifest and throws because its name differs, while the previous implementation imports successfully. Resolve and validate the package root only when an operation needs package files, preserving the public API required by [AGENTS.md:20](AGENTS.md#L20).
+
+- [P3] Register dashboard process cleanup immediately after spawn — tests/surface/bundle.process.test.ts:121-124
+  If the dashboard exits before printing its banner, `waitFor` times out and teardown registers its `close` listener after the event has already fired. The cleanup promise then never resolves, adding a second timeout to the startup failure. Create the close promise immediately after spawning the child, as `hippoServe` in `tests/_helpers/spawn-hippo.ts` does.
+The build and all eight focused tests passed, but the MCP Docker image cannot start with the new entrypoint. Bundling the public SDK into another application also causes a reproducible import failure.
+
+Full review comments:
+
+- [P1] Build the CLI bundle in the MCP Docker image — bin/hippo.js:21-21
+  `deploy/mcp/Dockerfile:15` runs only the two TypeScript compilation steps, but its entrypoint at line 30 runs `bin/hippo.js mcp`. The image therefore lacks `dist/bundle/cli.js` and exits with `ERR_MODULE_NOT_FOUND` before starting the MCP server. Copy the Rolldown configuration and its input definition into the build stage and run the bundler there, as required by [AGENTS.md:29](AGENTS.md#L29).
+
+- [P2] Defer package-root validation for bundled SDK consumers — src/host/package-root.ts:22-22
+  Resolving `PACKAGE_ROOT` at module initialization breaks applications that bundle the public SDK. I reproduced this with a Rolldown consumer importing only `createMemory` from `hippo-memory`: the new code reads the application's manifest and throws because its name differs, while the previous implementation imports successfully. Resolve and validate the package root only when an operation needs package files, preserving the public API required by [AGENTS.md:20](AGENTS.md#L20).
+
+- [P3] Register dashboard process cleanup immediately after spawn — tests/surface/bundle.process.test.ts:121-124
+  If the dashboard exits before printing its banner, `waitFor` times out and teardown registers its `close` listener after the event has already fired. The cleanup promise then never resolves, adding a second timeout to the startup failure. Create the close promise immediately after spawning the child, as `hippoServe` in `tests/_helpers/spawn-hippo.ts` does.

@@ -1,0 +1,15 @@
+1484-B1 exit=0 secs=366
+1484-R1 exit=0 secs=367
+1483-B1 exit=0 secs=380
+1453-R1 exit=0 secs=223
+1483-R1 exit=0 secs=285
+1484-B2 exit=0 secs=244
+1484-R2 exit=0 secs=314
+1483-B2 exit=0 secs=386
+1483-R2 skipped: low memory
+1484-B3 exit=0 secs=362
+1484-R3 exit=0 secs=272
+1453-R2 exit=0 secs=225
+1483-B3 exit=0 secs=265
+1483-R3 exit=0 secs=254
+1453-R3 exit=0 secs=432

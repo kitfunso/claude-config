@@ -1,0 +1,25 @@
+codex
+The build and packed CLI smoke test passed, with 189 focused tests passing and three skipped. However, the default prompt hook still loads the entire bundle, and the new startup check masks that failure by disabling integrations.
+
+Full review comments:
+
+- [P1] Include Codex wrapper repair in the hook chunk — scripts\lib\bundle-inputs.mjs:6-13
+  The default `context` command enables `repairsCodexWrapper` (`src/surface/cli/verbs/memory.ts:291-292`), so `maybeRepairCodexWrapper` imports `codex-wrapper.js` before checking whether a wrapper is installed. That module is missing from `HOOK_PATH` and lands in `rest.js`. I reproduced the installed prompt command with default integration settings: it loaded both chunks and all nine supposedly removed builtins, including `node:http`, `node:dns` and `node:tls`. Include the wrapper repair module in the hook closure so ordinary Claude Code and Codex users receive the chunking improvement.
+
+- [P2] Measure the default prompt hook in the startup gate — scripts\checks\check-cli-start.mjs:105-107
+  The new builtin check measures a hook with `HIPPO_SKIP_AUTO_INTEGRATIONS=1`, inherited from `probeEnv` at line 50. The installed Claude Code and Codex commands do not set that variable. Removing it from the probe increased the observed bundle files from seven to nine and builtins from nine to eighteen, while the committed check passes. Run the hook row with integrations enabled in an isolated home and regenerate its baseline after correcting the chunk split; otherwise the gate cannot detect regressions in the default hook path.
+
+- [P3] Isolate builtin measurements from Node preloads — scripts\checks\check-cli-start.mjs:106-106
+  The recorder observes only modules loaded after `registerHooks` runs, but `probeEnv` preserves the caller's `NODE_OPTIONS`. With `NODE_OPTIONS=--import=node:path`, the unchanged hook reported eight builtins instead of nine because `node:path` was already cached. A `--write` run in that environment would produce a baseline that fails in clean CI, and preloading `node:http` likewise hides that import from the new check. Exclude preload options from the probe environment or record resolutions independently of the module cache.
+The build and packed CLI smoke test passed, with 189 focused tests passing and three skipped. However, the default prompt hook still loads the entire bundle, and the new startup check masks that failure by disabling integrations.
+
+Full review comments:
+
+- [P1] Include Codex wrapper repair in the hook chunk — scripts\lib\bundle-inputs.mjs:6-13
+  The default `context` command enables `repairsCodexWrapper` (`src/surface/cli/verbs/memory.ts:291-292`), so `maybeRepairCodexWrapper` imports `codex-wrapper.js` before checking whether a wrapper is installed. That module is missing from `HOOK_PATH` and lands in `rest.js`. I reproduced the installed prompt command with default integration settings: it loaded both chunks and all nine supposedly removed builtins, including `node:http`, `node:dns` and `node:tls`. Include the wrapper repair module in the hook closure so ordinary Claude Code and Codex users receive the chunking improvement.
+
+- [P2] Measure the default prompt hook in the startup gate — scripts\checks\check-cli-start.mjs:105-107
+  The new builtin check measures a hook with `HIPPO_SKIP_AUTO_INTEGRATIONS=1`, inherited from `probeEnv` at line 50. The installed Claude Code and Codex commands do not set that variable. Removing it from the probe increased the observed bundle files from seven to nine and builtins from nine to eighteen, while the committed check passes. Run the hook row with integrations enabled in an isolated home and regenerate its baseline after correcting the chunk split; otherwise the gate cannot detect regressions in the default hook path.
+
+- [P3] Isolate builtin measurements from Node preloads — scripts\checks\check-cli-start.mjs:106-106
+  The recorder observes only modules loaded after `registerHooks` runs, but `probeEnv` preserves the caller's `NODE_OPTIONS`. With `NODE_OPTIONS=--import=node:path`, the unchanged hook reported eight builtins instead of nine because `node:path` was already cached. A `--write` run in that environment would produce a baseline that fails in clean CI, and preloading `node:http` likewise hides that import from the new check. Exclude preload options from the probe environment or record resolutions independently of the module cache.

@@ -1,0 +1,13 @@
+codex
+The build, lint ratchet and focused test suites passed. However, the request-wide path cache introduces a reproducible store-selection regression when a project store moves during a request.
+
+Review comment:
+
+- [P2] Revalidate the project store after reading the prompt body — src\surface\server\prompt-hook-target.ts:95-96
+  `keyReader()` caches the served store's path before the request body is read. If that project's `.hippo` directory becomes a junction to another store during the read, `servedProject()` accepts the cached identity instead of refusing the new target. I reproduced this with `hookTarget()`: the cached resolver accepted the redirected store, while a fresh resolver returned 403. Resolve the project afresh at this boundary, then reuse that result for subsequent opens. Add a regression case to the existing route tests ([AGENTS.md:51](AGENTS.md#L51)).
+The build, lint ratchet and focused test suites passed. However, the request-wide path cache introduces a reproducible store-selection regression when a project store moves during a request.
+
+Review comment:
+
+- [P2] Revalidate the project store after reading the prompt body — src\surface\server\prompt-hook-target.ts:95-96
+  `keyReader()` caches the served store's path before the request body is read. If that project's `.hippo` directory becomes a junction to another store during the read, `servedProject()` accepts the cached identity instead of refusing the new target. I reproduced this with `hookTarget()`: the cached resolver accepted the redirected store, while a fresh resolver returned 403. Resolve the project afresh at this boundary, then reuse that result for subsequent opens. Add a regression case to the existing route tests ([AGENTS.md:51](AGENTS.md#L51)).

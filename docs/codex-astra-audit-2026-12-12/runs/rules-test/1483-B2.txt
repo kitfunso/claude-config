@@ -1,0 +1,19 @@
+codex
+The build passed. The focused tests had one timeout that passed in isolation, but direct comparisons against the parent confirmed both cold-reader regressions. The authentication change showed no separate defect.
+
+Full review comments:
+
+- [P2] Keep recorder startup outside the pilot arm timeout — src\api\claude-hook.ts:66-73
+  With delivery recording and pilot holdout enabled, the arm lookup now starts while `folderFiles.home()` is still running. On a cold project reader, both calls queue on the same worker (`executor.ts:332-340`), so startup can consume the 150 ms arm budget. `budgeted-ledger.ts:124-125` then treats the session as a holdout. I reproduced this with a session assigned to `hippo`: the parent returned its pin, while this commit returned empty text. Preserve the recorder wait for pilot-enabled turns or prepare the reader before starting the arm budget.
+
+- [P2] Prevent recorder startup from triggering the recall pause — src\api\claude-hook.ts:123-126
+  With delivery recording enabled and a short recall budget, `recallWithin` now starts its timer while the cold reader is still handling the recorder's store-hash lookup. I reproduced this with a 150 ms budget and pilot disabled: the parent returned the matching memory, but this commit returned only pins and activated the five-minute pause shared by all requests (`boot.ts:452`). Keep cold-reader preparation outside the recall budget so recorder latency cannot disable recall for unrelated sessions.
+The build passed. The focused tests had one timeout that passed in isolation, but direct comparisons against the parent confirmed both cold-reader regressions. The authentication change showed no separate defect.
+
+Full review comments:
+
+- [P2] Keep recorder startup outside the pilot arm timeout — src\api\claude-hook.ts:66-73
+  With delivery recording and pilot holdout enabled, the arm lookup now starts while `folderFiles.home()` is still running. On a cold project reader, both calls queue on the same worker (`executor.ts:332-340`), so startup can consume the 150 ms arm budget. `budgeted-ledger.ts:124-125` then treats the session as a holdout. I reproduced this with a session assigned to `hippo`: the parent returned its pin, while this commit returned empty text. Preserve the recorder wait for pilot-enabled turns or prepare the reader before starting the arm budget.
+
+- [P2] Prevent recorder startup from triggering the recall pause — src\api\claude-hook.ts:123-126
+  With delivery recording enabled and a short recall budget, `recallWithin` now starts its timer while the cold reader is still handling the recorder's store-hash lookup. I reproduced this with a 150 ms budget and pilot disabled: the parent returned the matching memory, but this commit returned only pins and activated the five-minute pause shared by all requests (`boot.ts:452`). Keep cold-reader preparation outside the recall budget so recorder latency cannot disable recall for unrelated sessions.

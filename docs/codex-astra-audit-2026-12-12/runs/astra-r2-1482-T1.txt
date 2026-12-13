@@ -1,0 +1,19 @@
+codex
+The normal build, Node 22.16 startup check and all five bundle process tests passed. The chunk split nevertheless breaks builds through Windows junctions, and the new builtin baseline depends on inherited preload options.
+
+Full review comments:
+
+- [P2] Resolve hook entry paths through filesystem junctions — rolldown.config.mjs:10-15
+  Building from a Windows directory junction leaves `HOOK_PATH` under the junction path while Rolldown identifies modules by their physical paths. I reproduced this with the pinned Rolldown: it emitted no `core.js`, and `cli.js` imported `rest.js` with all the network builtins. The startup check consequently rejects the build, which also blocks the release smoke test ([AGENTS.md:49](AGENTS.md#L49)). Resolve the hook roots to physical paths and use Rolldown's default recursive dependency inclusion instead of maintaining a separate closure traversal.
+
+- [P3] Isolate the builtin baseline from Node preload options — scripts/checks/check-cli-start.mjs:106-107
+  `probeEnv()` inherits `NODE_OPTIONS`, so a module loaded before `registerHooks()` runs disappears from the new builtin measurement. I reproduced this with `NODE_OPTIONS=--import=node:crypto`: the same hook output recorded eight builtins instead of nine. Running `--write` in that environment produces a baseline that fails on a clean machine, and preloaded network modules can escape detection. Clear preload options for the probe or record builtin resolutions independently of the module cache.
+The normal build, Node 22.16 startup check and all five bundle process tests passed. The chunk split nevertheless breaks builds through Windows junctions, and the new builtin baseline depends on inherited preload options.
+
+Full review comments:
+
+- [P2] Resolve hook entry paths through filesystem junctions — rolldown.config.mjs:10-15
+  Building from a Windows directory junction leaves `HOOK_PATH` under the junction path while Rolldown identifies modules by their physical paths. I reproduced this with the pinned Rolldown: it emitted no `core.js`, and `cli.js` imported `rest.js` with all the network builtins. The startup check consequently rejects the build, which also blocks the release smoke test ([AGENTS.md:49](AGENTS.md#L49)). Resolve the hook roots to physical paths and use Rolldown's default recursive dependency inclusion instead of maintaining a separate closure traversal.
+
+- [P3] Isolate the builtin baseline from Node preload options — scripts/checks/check-cli-start.mjs:106-107
+  `probeEnv()` inherits `NODE_OPTIONS`, so a module loaded before `registerHooks()` runs disappears from the new builtin measurement. I reproduced this with `NODE_OPTIONS=--import=node:crypto`: the same hook output recorded eight builtins instead of nine. Running `--write` in that environment produces a baseline that fails on a clean machine, and preloaded network modules can escape detection. Clear preload options for the probe or record builtin resolutions independently of the module cache.

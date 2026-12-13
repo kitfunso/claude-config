@@ -1,0 +1,13 @@
+codex
+The request-scoped cache can cause a project server to accept a folder it should refuse. The build passed, and the focused tests passed after rerunning a holdout test that initially timed out.
+
+Review comment:
+
+- [P2] Revalidate the project store after reading the request body — src\surface\server\prompt-hook-target.ts:95-96
+  `keyReader()` populates the request's path cache before `handleContextPrompt()` awaits the body. If the served project's `.hippo` directory is replaced by a link to another store during that wait, `servedProject()` accepts the cached path instead of returning 403. I reproduced this with a Windows junction: the cached resolver accepted the changed folder while a fresh resolver refused it. Resolve the project afresh at the folder check, then reuse that result for subsequent store operations.
+The request-scoped cache can cause a project server to accept a folder it should refuse. The build passed, and the focused tests passed after rerunning a holdout test that initially timed out.
+
+Review comment:
+
+- [P2] Revalidate the project store after reading the request body — src\surface\server\prompt-hook-target.ts:95-96
+  `keyReader()` populates the request's path cache before `handleContextPrompt()` awaits the body. If the served project's `.hippo` directory is replaced by a link to another store during that wait, `servedProject()` accepts the cached path instead of returning 403. I reproduced this with a Windows junction: the cached resolver accepted the changed folder while a fresh resolver refused it. Resolve the project afresh at the folder check, then reuse that result for subsequent store operations.

@@ -1,0 +1,49 @@
+codex
+The build, type checks, lint checks and focused tests passed under normal conditions. However, the MCP Docker image lacks its required CLI bundle, and I reproduced failures in a bundled API consumer and in the dashboard test with parentheses in the temporary path.
+
+Full review comments:
+
+- [P1] Build the CLI bundle in the MCP Docker image — bin\hippo.js:21-21
+  `deploy/mcp/Dockerfile:15` runs only TypeScript compilation, then its entry point starts `bin/hippo.js mcp`. The image therefore lacks the newly required `dist/bundle/cli.js` and exits with `ERR_MODULE_NOT_FOUND` before starting the server. Copy the Rolldown configuration and its inputs into the build stage and run the bundling step, as required by [AGENTS.md:29](AGENTS.md#L29).
+
+- [P2] Defer package-root lookup for bundled API consumers — src\host\package-root.ts:22-22
+  When another Node application bundles `hippo-memory`, `import.meta.url` points to that application's bundle. This eager lookup then throws because the application's manifest has a different name. I reproduced this with a Rolldown consumer importing only `createMemory`: the parent commit worked and this commit failed during import. Resolve the package folder only when a feature needs its files, preserving the public API as required by [AGENTS.md:20](AGENTS.md#L20).
+
+- [P2] Disable embeddings in the startup probe's temporary store — scripts\checks\check-cli-start.mjs:97-99
+  With Transformers.js installed, this seed command invokes `rememberLocally` and loads the default embedding model. `probeEnv` also strips `HIPPO_MODEL_CACHE`, which normally disables remote model downloads in `createPipeline`. Consequently, `npm run build` can unexpectedly download model weights even on a machine configured for offline use. Disable embeddings in the scratch store before seeding it.
+
+- [P2] Measure the actual --help launcher in the startup check — scripts\checks\check-cli-start.mjs:72-72
+  The `--help` probe now bypasses `bin/hippo.js`. I traced the real command loading the bundled CLI, runtime and core, while the build reported the unbundled 36-module path. A new import specific to the launcher's help path can therefore escape both this check and the hook check. Keep the source dependency check separately if needed, but measure the actual launcher described in [AGENTS.md:29](AGENTS.md#L29).
+
+- [P3] Include bundler configuration in the freshness check — tests\_build-freshness.ts:45-52
+  Changing only `rolldown.config.mjs` or the input mappings in `scripts/lib/bundle-inputs.mjs` leaves every compiled JavaScript timestamp unchanged. The process tests therefore accept the previous bundle and can pass without exercising the changed build configuration. Include those build inputs in the freshness comparison before starting Vitest.
+
+- [P3] Preserve parentheses in dashboard ticket file paths — tests\surface\bundle.process.test.ts:139-142
+  The non-greedy match stops at the first closing parenthesis in the path. I reproduced an `ENOENT` failure by running this test with a temporary directory containing `(review)`. Since `homeEnv` makes the global and project store the same folder, read `dashboard.url` from that known folder directly or match the closing delimiter at the end of the banner line.
+
+- [P3] Register the dashboard close listener immediately after spawn — tests\surface\bundle.process.test.ts:121-125
+  If the dashboard exits before printing its banner, the test waits for readiness to time out and then registers its `close` listener during cleanup. The event has already fired, so cleanup waits until Vitest's hook timeout too. Create the close promise immediately after spawning the child, as `hippoServe` does, and reject readiness on an early exit.
+The build, type checks, lint checks and focused tests passed under normal conditions. However, the MCP Docker image lacks its required CLI bundle, and I reproduced failures in a bundled API consumer and in the dashboard test with parentheses in the temporary path.
+
+Full review comments:
+
+- [P1] Build the CLI bundle in the MCP Docker image — bin\hippo.js:21-21
+  `deploy/mcp/Dockerfile:15` runs only TypeScript compilation, then its entry point starts `bin/hippo.js mcp`. The image therefore lacks the newly required `dist/bundle/cli.js` and exits with `ERR_MODULE_NOT_FOUND` before starting the server. Copy the Rolldown configuration and its inputs into the build stage and run the bundling step, as required by [AGENTS.md:29](AGENTS.md#L29).
+
+- [P2] Defer package-root lookup for bundled API consumers — src\host\package-root.ts:22-22
+  When another Node application bundles `hippo-memory`, `import.meta.url` points to that application's bundle. This eager lookup then throws because the application's manifest has a different name. I reproduced this with a Rolldown consumer importing only `createMemory`: the parent commit worked and this commit failed during import. Resolve the package folder only when a feature needs its files, preserving the public API as required by [AGENTS.md:20](AGENTS.md#L20).
+
+- [P2] Disable embeddings in the startup probe's temporary store — scripts\checks\check-cli-start.mjs:97-99
+  With Transformers.js installed, this seed command invokes `rememberLocally` and loads the default embedding model. `probeEnv` also strips `HIPPO_MODEL_CACHE`, which normally disables remote model downloads in `createPipeline`. Consequently, `npm run build` can unexpectedly download model weights even on a machine configured for offline use. Disable embeddings in the scratch store before seeding it.
+
+- [P2] Measure the actual --help launcher in the startup check — scripts\checks\check-cli-start.mjs:72-72
+  The `--help` probe now bypasses `bin/hippo.js`. I traced the real command loading the bundled CLI, runtime and core, while the build reported the unbundled 36-module path. A new import specific to the launcher's help path can therefore escape both this check and the hook check. Keep the source dependency check separately if needed, but measure the actual launcher described in [AGENTS.md:29](AGENTS.md#L29).
+
+- [P3] Include bundler configuration in the freshness check — tests\_build-freshness.ts:45-52
+  Changing only `rolldown.config.mjs` or the input mappings in `scripts/lib/bundle-inputs.mjs` leaves every compiled JavaScript timestamp unchanged. The process tests therefore accept the previous bundle and can pass without exercising the changed build configuration. Include those build inputs in the freshness comparison before starting Vitest.
+
+- [P3] Preserve parentheses in dashboard ticket file paths — tests\surface\bundle.process.test.ts:139-142
+  The non-greedy match stops at the first closing parenthesis in the path. I reproduced an `ENOENT` failure by running this test with a temporary directory containing `(review)`. Since `homeEnv` makes the global and project store the same folder, read `dashboard.url` from that known folder directly or match the closing delimiter at the end of the banner line.
+
+- [P3] Register the dashboard close listener immediately after spawn — tests\surface\bundle.process.test.ts:121-125
+  If the dashboard exits before printing its banner, the test waits for readiness to time out and then registers its `close` listener during cleanup. The event has already fired, so cleanup waits until Vitest's hook timeout too. Create the close promise immediately after spawning the child, as `hippoServe` does, and reject readiness on an early exit.

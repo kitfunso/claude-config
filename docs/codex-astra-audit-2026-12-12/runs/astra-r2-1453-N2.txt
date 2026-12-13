@@ -1,0 +1,55 @@
+codex
+The build, test typecheck, export and import checks, and 166 focused tests passed. However, the change breaks the MCP Docker entry point and downstream bundled library imports, and leaves gaps in startup and build-freshness checks.
+
+Full review comments:
+
+- [P1] Build the CLI bundle in the MCP Docker image — bin\hippo.js:21-21
+  The MCP image still compiles with only `tsc` and `tsc -p tsconfig.extensions.json` (`deploy/mcp/Dockerfile:12-15`), then starts `/app/bin/hippo.js mcp` at line 30. Neither compiler produces `dist/bundle/cli.js`, so every container built from this commit exits with `ERR_MODULE_NOT_FOUND` before starting MCP. Include the Rolldown configuration and bundle inputs in the Docker build and produce the bundle there. [AGENTS.md:29](AGENTS.md#L29)
+
+- [P1] Avoid resolving the package root when importing library APIs — src\host\package-root.ts:22-22
+  The new module-level lookup throws when a downstream application bundles `hippo-memory` into its own ESM output, because `import.meta.url` then belongs to the consuming package. I reproduced this by bundling `dist/index.js` with Rolldown under another package: the parent revision successfully called `generateId()`, while this revision threw on the consumer's package name before any API call. Defer the lookup until a feature actually needs Hippo's installed files, including the worker, dashboard and sleep entry paths. [AGENTS.md:20](AGENTS.md#L20)
+
+- [P2] Keep startup checks on the shipped CLI entry point — scripts\checks\check-cli-start.mjs:72-72
+  The `--help` probe now bypasses the executable, as do all verb probes at line 144. I traced the shipped `--help` and it loads `bundle/cli.js`, `bundle/core.js` and `bundle/rolldown-runtime.js`, none of which the help baseline measures. A bundle-only import regression or broken command chunk outside the pinned-hook path can therefore pass the build gate. Retain the unbundled dependency checks if useful, but also exercise the actual executable for the affected startup paths.
+
+- [P2] Disable embeddings in the build probe and bundle fixtures — scripts\checks\check-cli-start.mjs:96-99
+  The seed command performs a real `remember` with embeddings set to their default `auto`. With Transformers installed, I confirmed that the probe invokes the MiniLM feature-extraction pipeline. `probeEnv` also removes `HIPPO_MODEL_CACHE`, so a build can attempt a model download even when the caller configured an offline cache. The same uncontrolled embedding work occurs in `tests/surface/bundle.process.test.ts:47,60` and `tests/db/db-cold-store-concurrency.process.test.ts:169`. Disable embeddings explicitly in these temporary stores so building and testing the bundle do not depend on model availability or network access.
+
+- [P2] Check the generated chunks and bundler inputs for freshness — tests\_build-freshness.ts:63-65
+  The freshness guard checks only `cli.js` and `index.js`, the two keys of `BUNDLE_INPUTS`. The generated `cli.js` merely imports `core.js`, which contains the implementation. A missing or old `core.js` therefore passes setup if the two entry files are current, as does a bundle built before a change to `rolldown.config.mjs` or `scripts/lib/bundle-inputs.mjs`. Check the emitted chunk set and the build configuration as well, so process and server tests cannot silently exercise an earlier implementation. [AGENTS.md:29](AGENTS.md#L29)
+
+- [P2] Update evaluation preflights to check the executable's build — bin\hippo.js:21-21
+  `scripts/token-eval/homes.mjs:154` and `scripts/token-eval/z0-hook-diet.mjs:185-188` still accept `dist/cli.js` as proof that the CLI is built, although both subsequently execute `bin/hippo.js`. After `tsc` or `npm run dev`, those checks can accept a missing bundle or, worse, run an old bundle and attribute its results to the current checkout. Validate the entry point that the selected checkout's executable actually imports, including freshness for bundled checkouts. [AGENTS.md:29](AGENTS.md#L29)
+
+- [P3] Register dashboard child cleanup before waiting for readiness — tests\surface\bundle.process.test.ts:121-125
+  If the dashboard exits before printing its banner, the readiness check waits 20 seconds and teardown then registers a listener for a `close` event that has already fired. The cleanup promise never settles, adding a hook timeout and obscuring the original startup failure. Create the close promise immediately after spawning and reject readiness on an early exit or spawn error, as `hippoServe` already does in `tests/_helpers/spawn-hippo.ts`.
+
+- [P3] Allow parentheses in the dashboard ticket file path — tests\surface\bundle.process.test.ts:139-139
+  The non-greedy `(.+?)\)` stops at the first closing parenthesis in the path. When the temporary directory is under a profile or folder such as `User (Work)`, the test reads a truncated filename and fails even though the dashboard started correctly. Match the banner's final closing parenthesis on that line or use the known temporary store's `dashboard.url` path.
+The build, test typecheck, export and import checks, and 166 focused tests passed. However, the change breaks the MCP Docker entry point and downstream bundled library imports, and leaves gaps in startup and build-freshness checks.
+
+Full review comments:
+
+- [P1] Build the CLI bundle in the MCP Docker image — bin\hippo.js:21-21
+  The MCP image still compiles with only `tsc` and `tsc -p tsconfig.extensions.json` (`deploy/mcp/Dockerfile:12-15`), then starts `/app/bin/hippo.js mcp` at line 30. Neither compiler produces `dist/bundle/cli.js`, so every container built from this commit exits with `ERR_MODULE_NOT_FOUND` before starting MCP. Include the Rolldown configuration and bundle inputs in the Docker build and produce the bundle there. [AGENTS.md:29](AGENTS.md#L29)
+
+- [P1] Avoid resolving the package root when importing library APIs — src\host\package-root.ts:22-22
+  The new module-level lookup throws when a downstream application bundles `hippo-memory` into its own ESM output, because `import.meta.url` then belongs to the consuming package. I reproduced this by bundling `dist/index.js` with Rolldown under another package: the parent revision successfully called `generateId()`, while this revision threw on the consumer's package name before any API call. Defer the lookup until a feature actually needs Hippo's installed files, including the worker, dashboard and sleep entry paths. [AGENTS.md:20](AGENTS.md#L20)
+
+- [P2] Keep startup checks on the shipped CLI entry point — scripts\checks\check-cli-start.mjs:72-72
+  The `--help` probe now bypasses the executable, as do all verb probes at line 144. I traced the shipped `--help` and it loads `bundle/cli.js`, `bundle/core.js` and `bundle/rolldown-runtime.js`, none of which the help baseline measures. A bundle-only import regression or broken command chunk outside the pinned-hook path can therefore pass the build gate. Retain the unbundled dependency checks if useful, but also exercise the actual executable for the affected startup paths.
+
+- [P2] Disable embeddings in the build probe and bundle fixtures — scripts\checks\check-cli-start.mjs:96-99
+  The seed command performs a real `remember` with embeddings set to their default `auto`. With Transformers installed, I confirmed that the probe invokes the MiniLM feature-extraction pipeline. `probeEnv` also removes `HIPPO_MODEL_CACHE`, so a build can attempt a model download even when the caller configured an offline cache. The same uncontrolled embedding work occurs in `tests/surface/bundle.process.test.ts:47,60` and `tests/db/db-cold-store-concurrency.process.test.ts:169`. Disable embeddings explicitly in these temporary stores so building and testing the bundle do not depend on model availability or network access.
+
+- [P2] Check the generated chunks and bundler inputs for freshness — tests\_build-freshness.ts:63-65
+  The freshness guard checks only `cli.js` and `index.js`, the two keys of `BUNDLE_INPUTS`. The generated `cli.js` merely imports `core.js`, which contains the implementation. A missing or old `core.js` therefore passes setup if the two entry files are current, as does a bundle built before a change to `rolldown.config.mjs` or `scripts/lib/bundle-inputs.mjs`. Check the emitted chunk set and the build configuration as well, so process and server tests cannot silently exercise an earlier implementation. [AGENTS.md:29](AGENTS.md#L29)
+
+- [P2] Update evaluation preflights to check the executable's build — bin\hippo.js:21-21
+  `scripts/token-eval/homes.mjs:154` and `scripts/token-eval/z0-hook-diet.mjs:185-188` still accept `dist/cli.js` as proof that the CLI is built, although both subsequently execute `bin/hippo.js`. After `tsc` or `npm run dev`, those checks can accept a missing bundle or, worse, run an old bundle and attribute its results to the current checkout. Validate the entry point that the selected checkout's executable actually imports, including freshness for bundled checkouts. [AGENTS.md:29](AGENTS.md#L29)
+
+- [P3] Register dashboard child cleanup before waiting for readiness — tests\surface\bundle.process.test.ts:121-125
+  If the dashboard exits before printing its banner, the readiness check waits 20 seconds and teardown then registers a listener for a `close` event that has already fired. The cleanup promise never settles, adding a hook timeout and obscuring the original startup failure. Create the close promise immediately after spawning and reject readiness on an early exit or spawn error, as `hippoServe` already does in `tests/_helpers/spawn-hippo.ts`.
+
+- [P3] Allow parentheses in the dashboard ticket file path — tests\surface\bundle.process.test.ts:139-139
+  The non-greedy `(.+?)\)` stops at the first closing parenthesis in the path. When the temporary directory is under a profile or folder such as `User (Work)`, the test reads a truncated filename and fails even though the dashboard started correctly. Match the banner's final closing parenthesis on that line or use the known temporary store's `dashboard.url` path.

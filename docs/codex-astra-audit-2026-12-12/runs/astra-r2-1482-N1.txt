@@ -1,0 +1,19 @@
+codex
+The compile cache works, but the chunk split misses the default prompt-hook path, and the new check masks that defect. The build, test typecheck, package smoke test and 146 focused tests passed; three tests were skipped. The default-environment probe independently reproduced the missing optimization.
+
+Full review comments:
+
+- [P1] Include Codex wrapper repair in the hook-path chunk — scripts\lib\bundle-inputs.mjs:6-13
+  `HOOK_PATH` omits `dist/surface/hooks-install/codex-wrapper.js`. The `context` verb enables wrapper repair (`src/surface/cli/verbs/memory.ts:291-292`), so `maybeRepairCodexWrapper()` dynamically imports that module on every default hook invocation, even when no wrapper is installed. Its generated bundle imports `rest.js`. I reproduced this with the installed hook arguments: the default invocation loaded both chunks and all nine supposedly removed builtins, including `node:http`, `node:dns` and `node:tls`. Include the wrapper module's static dependencies in the hook chunk while preserving repair behavior.
+
+- [P2] Measure builtin imports with default hook integrations enabled — scripts\checks\check-cli-start.mjs:105-107
+  The new builtin check measures a hook launched with `HIPPO_SKIP_AUTO_INTEGRATIONS=1` by `probeEnv()` at line 50. The installed Claude Code and Codex hooks do not set that variable. Running the same recorder with default integrations in an isolated home made `reportStartPath()` fail with nine bundle files instead of seven and 18 builtins instead of nine, while the build passed. Exercise the default integration path in the hook probe, keeping its agent directories isolated, so the check catches regressions on the path users run.
+The compile cache works, but the chunk split misses the default prompt-hook path, and the new check masks that defect. The build, test typecheck, package smoke test and 146 focused tests passed; three tests were skipped. The default-environment probe independently reproduced the missing optimization.
+
+Full review comments:
+
+- [P1] Include Codex wrapper repair in the hook-path chunk — scripts\lib\bundle-inputs.mjs:6-13
+  `HOOK_PATH` omits `dist/surface/hooks-install/codex-wrapper.js`. The `context` verb enables wrapper repair (`src/surface/cli/verbs/memory.ts:291-292`), so `maybeRepairCodexWrapper()` dynamically imports that module on every default hook invocation, even when no wrapper is installed. Its generated bundle imports `rest.js`. I reproduced this with the installed hook arguments: the default invocation loaded both chunks and all nine supposedly removed builtins, including `node:http`, `node:dns` and `node:tls`. Include the wrapper module's static dependencies in the hook chunk while preserving repair behavior.
+
+- [P2] Measure builtin imports with default hook integrations enabled — scripts\checks\check-cli-start.mjs:105-107
+  The new builtin check measures a hook launched with `HIPPO_SKIP_AUTO_INTEGRATIONS=1` by `probeEnv()` at line 50. The installed Claude Code and Codex hooks do not set that variable. Running the same recorder with default integrations in an isolated home made `reportStartPath()` fail with nine bundle files instead of seven and 18 builtins instead of nine, while the build passed. Exercise the default integration path in the hook probe, keeping its agent directories isolated, so the check catches regressions on the path users run.

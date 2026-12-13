@@ -1,0 +1,19 @@
+codex
+The compile cache works, but the default command-mode hook still loads the server chunk, and the new startup check misses it. The build, package smoke test and focused tests passed (112 passed, 3 skipped), but the default-environment probe reproduced the performance defect.
+
+Full review comments:
+
+- [P1] Include Codex wrapper repair in the hook-path chunk — scripts\lib\bundle-inputs.mjs:6-13
+  The default `context` command enables wrapper repair (`src/surface/cli/verbs/memory.ts:291-292`), so `maybeRepairCodexWrapper` dynamically imports `surface/hooks-install/codex-wrapper.js` before dispatch, even when no wrapper is installed (`src/cli.ts:145-155`). This module is missing from `HOOK_PATH`. I reproduced the installed hook command with automatic integrations enabled: it loaded both `codex-wrapper.js` and `rest.js`, bringing back all nine removed builtins, including `node:http`, `node:dns` and `node:tls`. Include the repair module in the hook closure so ordinary Claude Code, Codex and Copilot hook invocations benefit from the split without losing wrapper repair.
+
+- [P2] Measure builtin loads with the default hook environment — scripts\checks\check-cli-start.mjs:106-107
+  The new builtin check consumes URLs collected with `HIPPO_SKIP_AUTO_INTEGRATIONS=1` forced by `probeEnv` at line 50. The installed prompt hooks do not set that flag, so the check passes while the default hook loads `rest.js`. I reproduced nine recorded builtins with the flag and eighteen without it. Run the measured hook with automatic integrations enabled inside the isolated home, keeping the override for setup if needed. The existing bundle equivalence test also forces this flag (`tests/surface/bundle.process.test.ts:32`), so it does not cover this discrepancy; preserve that release gate while adding default-path coverage ([AGENTS.md:49](AGENTS.md#L49)).
+The compile cache works, but the default command-mode hook still loads the server chunk, and the new startup check misses it. The build, package smoke test and focused tests passed (112 passed, 3 skipped), but the default-environment probe reproduced the performance defect.
+
+Full review comments:
+
+- [P1] Include Codex wrapper repair in the hook-path chunk — scripts\lib\bundle-inputs.mjs:6-13
+  The default `context` command enables wrapper repair (`src/surface/cli/verbs/memory.ts:291-292`), so `maybeRepairCodexWrapper` dynamically imports `surface/hooks-install/codex-wrapper.js` before dispatch, even when no wrapper is installed (`src/cli.ts:145-155`). This module is missing from `HOOK_PATH`. I reproduced the installed hook command with automatic integrations enabled: it loaded both `codex-wrapper.js` and `rest.js`, bringing back all nine removed builtins, including `node:http`, `node:dns` and `node:tls`. Include the repair module in the hook closure so ordinary Claude Code, Codex and Copilot hook invocations benefit from the split without losing wrapper repair.
+
+- [P2] Measure builtin loads with the default hook environment — scripts\checks\check-cli-start.mjs:106-107
+  The new builtin check consumes URLs collected with `HIPPO_SKIP_AUTO_INTEGRATIONS=1` forced by `probeEnv` at line 50. The installed prompt hooks do not set that flag, so the check passes while the default hook loads `rest.js`. I reproduced nine recorded builtins with the flag and eighteen without it. Run the measured hook with automatic integrations enabled inside the isolated home, keeping the override for setup if needed. The existing bundle equivalence test also forces this flag (`tests/surface/bundle.process.test.ts:32`), so it does not cover this discrepancy; preserve that release gate while adding default-path coverage ([AGENTS.md:49](AGENTS.md#L49)).

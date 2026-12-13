@@ -1,0 +1,19 @@
+codex
+The build and all eight focused tests passed locally, but the MCP Docker image still compiles without producing the bundle its entrypoint now requires. The dashboard test also mishandles early child exits.
+
+Full review comments:
+
+- [P1] Build the CLI bundle in the MCP Docker image — bin\hippo.js:21-21
+  `deploy/mcp/Dockerfile:15` runs only the two TypeScript compilation steps, but its entrypoint runs `node /app/bin/hippo.js mcp`. This new import therefore fails with `ERR_MODULE_NOT_FOUND` on every fresh MCP image, before the server can start. Update the Docker build stage to produce the Rolldown bundle and include its configuration and inputs, as required by [AGENTS.md:29](AGENTS.md#L29).
+
+- [P3] Register dashboard process cleanup before it can exit — tests\surface\bundle.process.test.ts:121-124
+  If the dashboard child exits during startup, its `close` event fires before `afterEach` creates this promise. Cleanup then waits for an event that cannot fire again, adding a hook timeout to the original failure. Create the close promise immediately after spawning the child, as `hippoServe` does in `tests/_helpers/spawn-hippo.ts`, and have cleanup await that promise.
+The build and all eight focused tests passed locally, but the MCP Docker image still compiles without producing the bundle its entrypoint now requires. The dashboard test also mishandles early child exits.
+
+Full review comments:
+
+- [P1] Build the CLI bundle in the MCP Docker image — bin\hippo.js:21-21
+  `deploy/mcp/Dockerfile:15` runs only the two TypeScript compilation steps, but its entrypoint runs `node /app/bin/hippo.js mcp`. This new import therefore fails with `ERR_MODULE_NOT_FOUND` on every fresh MCP image, before the server can start. Update the Docker build stage to produce the Rolldown bundle and include its configuration and inputs, as required by [AGENTS.md:29](AGENTS.md#L29).
+
+- [P3] Register dashboard process cleanup before it can exit — tests\surface\bundle.process.test.ts:121-124
+  If the dashboard child exits during startup, its `close` event fires before `afterEach` creates this promise. Cleanup then waits for an event that cannot fire again, adding a hook timeout to the original failure. Create the close promise immediately after spawning the child, as `hippoServe` does in `tests/_helpers/spawn-hippo.ts`, and have cleanup await that promise.

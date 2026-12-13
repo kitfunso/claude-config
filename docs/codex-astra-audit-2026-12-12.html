@@ -1,0 +1,38 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>Codex and GPT-6.3 Astra: what works, measured (12 Dec 2026)</title>
+<style>
+body{font:15px/1.55 system-ui,sans-serif;max-width:1000px;margin:2rem auto;padding:0 1rem;color:#1b1b1b}
+h1{font-size:1.4rem}h2{font-size:1.1rem;margin-top:1.8rem}
+table{border-collapse:collapse;width:100%;margin:.5rem 0}td,th{border:1px solid #ddd;padding:.4rem;vertical-align:top;text-align:left}th{background:#f4f4f4}
+.win{color:#11734b;font-weight:600}.null{color:#8a6d00;font-weight:600}.no{color:#a32020;font-weight:600}code{background:#f4f4f4;padding:0 .2rem}small{color:#666}
+</style></head><body>
+<h1>Codex and GPT-6.3 Astra: what works, measured</h1>
+<p>Every test ran Astra at <code>high</code> unless a row says otherwise. Ground truth for code reviews is the set of bugs a later PR fixed. Raw outputs: <code>~/.claude/docs/codex-astra-audit-2026-12-12/runs/</code>; scorer <code>runs/score.py</code>.</p>
+
+<h2>Results</h2>
+<table>
+<tr><th>Lever</th><th>Test</th><th>Result</th><th>Verdict</th></tr>
+<tr><td>Prompt: state the goal and a reading order (what <code>codex-review-pinned.sh</code> already sends)</td><td>PR #1453, 4 real bugs; 6 bare runs, 3 runs with the wrapper prompt, 3 with the wrapper prompt plus three extra lines</td><td>Bare: 2, 2, 2, 1, 2, 2 of 4 (mean 1.8). Wrapper prompt: 3, 3, 4 (mean 3.3). Wrapper prompt plus extra lines: 4, 4, 4. No prompted run scored below any bare run. Rescored 13 Dec with <code>runs/score.py</code>.</td><td class="win">Win: the wrapper prompt finds 1.8x the bugs at the same effort. <code>max</code> found 4 of 4 in its one run, using about 2.7x the cached input tokens of a prompted high run (token counts from the 12 Dec session logs).</td></tr>
+<tr><td>Effort above high</td><td>PR #1453, bare prompt, 1 run each</td><td>high 2/4 in 337 s; ultra 3/4 in 612 s; max 4/4 in 895 s, 6.99M cached input tokens vs 2.62M for prompted high</td><td class="null">Not needed: prompted high gets 3.3 of 4 at about 37% of max's tokens. Kept at high.</td></tr>
+<tr><td>Lean reviewer context (<code>--disable hooks</code>, <code>-c skills.include_instructions=false</code>)</td><td>PR #1453, bare prompt, 2 lean vs 2 default runs</td><td>Lean 2, 1; default 2, 2. About 10% faster.</td><td class="null">No recall gain measured.</td></tr>
+<tr><td><code>model_verbosity="high"</code></td><td>PR #1453, 2 runs</td><td>2, 2 of 4</td><td class="null">No gain.</td></tr>
+<tr><td>Three extra prompt lines (sweep each bug class, no cap, run build and tests before finishing) plus lean context</td><td>PRs #1453 and #1482, 3 runs each vs today's prompt</td><td>14 of 21 vs 13 of 21 known bugs; 2.3x the tokens on #1453 (6.13M vs 2.62M cached input)</td><td class="no">Rejected: same recall, double cost.</td></tr>
+<tr><td>Codex GitHub bot comments</td><td>All 273 bot comments, 15 Oct to 12 Dec; seeded random sample of 24 judged by 4 independent Claude judges reading the code</td><td>14 of 24 real at merge; <b>13 of 24 real and still live on master today</b>; 7 fixed inside the PR but never marked resolved; 3 wrong. P level fair on 12 of 24 (mostly rated too high).</td><td class="win">Proven useful. 263 bot comments on merged PRs were never resolved; on 137 of them the file is still on master.</td></tr>
+<tr><td>Code Review Rules section in hippo AGENTS.md (steers the bot and every bare review)</td><td>Bare <code>codex review --commit</code> at high on #1453, #1484 and #1483, with the section appended to AGENTS.md (R) or without it (B). 14 valid runs; one R run on #1483 was skipped by the memory guard. Rules text built only from data before 8 Dec. Raw: <code>runs/rules-test/</code>.</td><td>Mean bugs found per run, R vs B: #1453 2.0 vs 1.8 of 4 (B = the 6 earlier bare runs); #1483 2.5 vs 2.0 of 3; #1484 0.7 vs 0.7 of 2. Total 13 of 24 vs 19 of 39 (54% vs 49%).</td><td class="null">No real gain: inside run-to-run noise. The same text sent as the review prompt finds 1.8x the bugs, so it belongs in the prompt. No hippo PR.</td></tr>
+<tr><td>Plan-review cap ("at most 15 items", from the Outside Voice line "Cap report length")</td><td>h100 plan v4, round-3 brief, <code>codex exec</code> at high, capped vs uncapped, 2 runs each. Ground truth: the 49 issues that rounds 4 to 10 raised and that a blind Opus judge found already present in v4's text. Labels hidden and swapped between pairs.</td><td>Capped: 24 and 25 of 49 caught (15 items each). Uncapped: 37 and 41 of 49 (46 and 56 items). Wrong items: 0 in all four. Uncapped took about 450 s vs 275 s.</td><td class="win">Win: drop the cap. Outside Voice rule changed 12 Dec (probation). Verdicts: <code>plan-judge/</code>.</td></tr>
+</table>
+
+<h2>What reaches a Codex reviewer today</h2>
+<p>A review session carries, besides the code: our Claude rulebook as the global <code>~/.codex/AGENTS.md</code> (27,700 characters), a skills list (26,028 characters) and the hook text "[HUMAN VOICE] ... Default under 8 lines" plus "[DO IT PROPERLY]" (1,156 characters). Codex's own review prompt says other developer messages override it. The test above found no recall loss from this context at high, so it stays. A plan review copied our <code>&lt;verification&gt;</code> block format from the rulebook (h100 round 4).</p>
+
+<h2>Live bugs the bot found that are still on master (from the judged sample)</h2>
+<p>S02 #976 recall <code>--multihop --scope</code> boosts the environment scope; S05 #1205 benchmark scorers crash without <code>arm</code>; S07 #1257 hook migration can drop SessionEnd hooks with no replacement; S11 #1212 read-only close folds another writer's WAL into hippo.db; S12 #1218; S15 #1342 GitHub webhook tenant match without a host check; S17 #1031; S19 #1056; S20 #1016; S23 #961 vector graph keeps a stale row count after bulk deletes; S24 #1015; S06 and S14 website pages. Full verdicts: <code>judged.json</code>.</p>
+
+<h2>Cost</h2>
+<p>A bare high review used about 0.2% of the weekly Codex limit and a prompted one about 0.5% (34% to 40% over 12 runs). Weekly use was 40% on 12 Dec, reset 19 Dec. The bot has its own code-review quota and ran out on PRs #1470 to #1483.</p>
+
+<h2>Fixed already</h2>
+<p><code>/codex</code> skill: review mode no longer passes <code>-m</code> (codex review has no such flag). It now sends the goal and the reading order, with a 590 s timeout, and the skill allows at most 3 Codex runs at once. The prompt goes in on stdin through a quoted heredoc: a smoke run on 13 Dec showed a PR title with a quote mark broke the first version. Review-model memory updated; gpt-5.6-sol retires 23 Dec.</p>
+<p>Merge block on (12 Dec, Keith's yes): hippo master now blocks a merge until every review thread is resolved. CI checks and the other settings are unchanged. At switch-on, PRs #1381 and #1492 each had one open bot thread. Helper: <code>bash ~/.claude/scripts/pr-threads.sh &lt;pr&gt;</code> lists the threads, and <code>--resolve &lt;id&gt;</code> resolves one after its fix.</p>
+<p><small>Sources: <code>~/.codex/models_cache.json</code>, <code>~/.codex/sessions/</code> rollouts, <code>codex review --help</code>, <code>~/.claude/review-ledger/</code>, GitHub GraphQL on kitfunso/hippo-memory, OpenAI Codex docs (notes in the session scratchpad <code>astra-docs.md</code>).</small></p>
+</body></html>

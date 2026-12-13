@@ -1,0 +1,31 @@
+codex
+The build and all 10 focused process tests passed locally, but the MCP Docker image cannot start because its build never produces the new CLI entrypoint. The build probe also introduces an unintended model download path, and the test safeguards have two failure-handling gaps.
+
+Full review comments:
+
+- [P1] Build the CLI bundle in the MCP Docker image — bin/hippo.js:21-21
+  `deploy/mcp/Dockerfile:15` runs only the two TypeScript compilations, but its entrypoint at line 30 starts `node /app/bin/hippo.js mcp`. The image therefore lacks `dist/bundle/cli.js` and exits with `ERR_MODULE_NOT_FOUND` before starting the MCP server. Copy the Rolldown configuration and its inputs into the build stage and generate the bundle there, or use the unbundled CLI entrypoint. See [AGENTS.md:29](AGENTS.md#L29).
+
+- [P2] Disable embeddings when seeding the build-time hook probe — scripts/checks/check-cli-start.mjs:97-99
+  When either optional Transformers package is installed, this `remember` command starts the default MiniLM embedding pipeline. I confirmed that the seed invokes the pipeline with a stand-in Transformers package. On a cold cache, `npm run build` can now download model weights, including when the caller configured an offline `HIPPO_MODEL_CACHE`, since `probeEnv` strips that variable. Disable embeddings in the temporary store before seeding it so the startup check stays independent of model availability and network access.
+
+- [P3] Check bundle configuration changes in the freshness guard — tests/_build-freshness.ts:45-50
+  A change confined to `rolldown.config.mjs` leaves all the timestamps compared here unchanged. Running the process tests directly then exercises the previous bundle and can pass even if the new configuration would produce a broken CLI. Include the Rolldown configuration and `scripts/lib/bundle-inputs.mjs` among the inputs whose modification times determine bundle freshness, consistent with the separate build requirement in [AGENTS.md:29](AGENTS.md#L29).
+
+- [P3] Register the dashboard close listener before teardown — tests/surface/bundle.process.test.ts:121-124
+  If the dashboard exits before printing its banner, the `close` event fires before `afterEach` registers this listener. Cleanup then waits for an event that cannot recur, adding a hook timeout to the original startup failure. Create the `closed` promise immediately after spawning the child, as `hippoServe` already does in `tests/_helpers/spawn-hippo.ts`, and reject readiness on early exit. This avoids the callback-order dependency called out in [AGENTS.md:83](AGENTS.md#L83).
+The build and all 10 focused process tests passed locally, but the MCP Docker image cannot start because its build never produces the new CLI entrypoint. The build probe also introduces an unintended model download path, and the test safeguards have two failure-handling gaps.
+
+Full review comments:
+
+- [P1] Build the CLI bundle in the MCP Docker image — bin/hippo.js:21-21
+  `deploy/mcp/Dockerfile:15` runs only the two TypeScript compilations, but its entrypoint at line 30 starts `node /app/bin/hippo.js mcp`. The image therefore lacks `dist/bundle/cli.js` and exits with `ERR_MODULE_NOT_FOUND` before starting the MCP server. Copy the Rolldown configuration and its inputs into the build stage and generate the bundle there, or use the unbundled CLI entrypoint. See [AGENTS.md:29](AGENTS.md#L29).
+
+- [P2] Disable embeddings when seeding the build-time hook probe — scripts/checks/check-cli-start.mjs:97-99
+  When either optional Transformers package is installed, this `remember` command starts the default MiniLM embedding pipeline. I confirmed that the seed invokes the pipeline with a stand-in Transformers package. On a cold cache, `npm run build` can now download model weights, including when the caller configured an offline `HIPPO_MODEL_CACHE`, since `probeEnv` strips that variable. Disable embeddings in the temporary store before seeding it so the startup check stays independent of model availability and network access.
+
+- [P3] Check bundle configuration changes in the freshness guard — tests/_build-freshness.ts:45-50
+  A change confined to `rolldown.config.mjs` leaves all the timestamps compared here unchanged. Running the process tests directly then exercises the previous bundle and can pass even if the new configuration would produce a broken CLI. Include the Rolldown configuration and `scripts/lib/bundle-inputs.mjs` among the inputs whose modification times determine bundle freshness, consistent with the separate build requirement in [AGENTS.md:29](AGENTS.md#L29).
+
+- [P3] Register the dashboard close listener before teardown — tests/surface/bundle.process.test.ts:121-124
+  If the dashboard exits before printing its banner, the `close` event fires before `afterEach` registers this listener. Cleanup then waits for an event that cannot recur, adding a hook timeout to the original startup failure. Create the `closed` promise immediately after spawning the child, as `hippoServe` already does in `tests/_helpers/spawn-hippo.ts`, and reject readiness on early exit. This avoids the callback-order dependency called out in [AGENTS.md:83](AGENTS.md#L83).

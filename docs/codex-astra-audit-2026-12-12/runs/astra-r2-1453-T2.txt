@@ -1,0 +1,37 @@
+codex
+The build and both changed test files passed, but the MCP Docker image cannot start and downstream ESM bundles can fail during import. The startup and freshness gates also leave gaps in coverage of the shipped executable.
+
+Full review comments:
+
+- [P1] Build the CLI bundle in the MCP Docker image — bin\hippo.js:21-21
+  `deploy/mcp/Dockerfile:15` runs only TypeScript compilation, then its entrypoint at line 30 invokes `bin/hippo.js mcp`. The image therefore lacks `dist/bundle/cli.js` and exits with `ERR_MODULE_NOT_FOUND` before starting the MCP server. Include the Rolldown configuration and bundle build in that image, as required by [AGENTS.md:29](AGENTS.md#L29).
+
+- [P2] Defer package-root lookup until a worker needs it — src\host\package-root.ts:22-22
+  The public `hippo-memory` entry imports `executor.ts`, so this lookup now runs even for callers using only `createMemory`. When an application bundles the library into its own ESM output, `import.meta.url` points into that application and the manifest-name check throws. I reproduced this with Rolldown: the previous executor allowed the import and the new one rejected the consumer's package name. Resolve the worker path when starting a worker rather than during library import, preserving [AGENTS.md:20](AGENTS.md#L20).
+
+- [P2] Preserve startup checks against the shipped CLI — scripts\checks\check-cli-start.mjs:72-72
+  The startup gate now measures `--help` and every verb through unbundled `dist/cli.js` instead of the executable users run. The build reported 36 modules for `--help`, while tracing the actual binary loaded three bundle files. A new import confined to the bundled help or verb path can therefore pass the existing gate unnoticed. Keep the source-level checks, but also measure the shipped entrypoint for those paths.
+
+- [P2] Check the executable chunks and bundle inputs for freshness — tests\_build-freshness.ts:63-65
+  `BUNDLE_INPUTS` supplies only `cli.js` and `index.js`, while the generated `cli.js` delegates execution to `core.js`. A stale or missing `core.js`, or a change to `rolldown.config.mjs` without rebuilding, passes this check as long as the two entry files are newer than the TypeScript output. Process tests can consequently exercise obsolete code despite the build requirement in [AGENTS.md:29](AGENTS.md#L29). Check the emitted chunk set and configuration inputs, or verify a build manifest covering them.
+
+- [P3] Register dashboard shutdown tracking before the child exits — tests\surface\bundle.process.test.ts:121-125
+  If dashboard startup fails and the child closes before teardown, the cleanup callback subscribes to an event that has already fired. `child.kill()` cannot trigger another close, so teardown waits until its timeout and obscures the original failure. Create the close promise immediately after spawning, as `hippoServe` already does in `tests/_helpers/spawn-hippo.ts`.
+The build and both changed test files passed, but the MCP Docker image cannot start and downstream ESM bundles can fail during import. The startup and freshness gates also leave gaps in coverage of the shipped executable.
+
+Full review comments:
+
+- [P1] Build the CLI bundle in the MCP Docker image — bin\hippo.js:21-21
+  `deploy/mcp/Dockerfile:15` runs only TypeScript compilation, then its entrypoint at line 30 invokes `bin/hippo.js mcp`. The image therefore lacks `dist/bundle/cli.js` and exits with `ERR_MODULE_NOT_FOUND` before starting the MCP server. Include the Rolldown configuration and bundle build in that image, as required by [AGENTS.md:29](AGENTS.md#L29).
+
+- [P2] Defer package-root lookup until a worker needs it — src\host\package-root.ts:22-22
+  The public `hippo-memory` entry imports `executor.ts`, so this lookup now runs even for callers using only `createMemory`. When an application bundles the library into its own ESM output, `import.meta.url` points into that application and the manifest-name check throws. I reproduced this with Rolldown: the previous executor allowed the import and the new one rejected the consumer's package name. Resolve the worker path when starting a worker rather than during library import, preserving [AGENTS.md:20](AGENTS.md#L20).
+
+- [P2] Preserve startup checks against the shipped CLI — scripts\checks\check-cli-start.mjs:72-72
+  The startup gate now measures `--help` and every verb through unbundled `dist/cli.js` instead of the executable users run. The build reported 36 modules for `--help`, while tracing the actual binary loaded three bundle files. A new import confined to the bundled help or verb path can therefore pass the existing gate unnoticed. Keep the source-level checks, but also measure the shipped entrypoint for those paths.
+
+- [P2] Check the executable chunks and bundle inputs for freshness — tests\_build-freshness.ts:63-65
+  `BUNDLE_INPUTS` supplies only `cli.js` and `index.js`, while the generated `cli.js` delegates execution to `core.js`. A stale or missing `core.js`, or a change to `rolldown.config.mjs` without rebuilding, passes this check as long as the two entry files are newer than the TypeScript output. Process tests can consequently exercise obsolete code despite the build requirement in [AGENTS.md:29](AGENTS.md#L29). Check the emitted chunk set and configuration inputs, or verify a build manifest covering them.
+
+- [P3] Register dashboard shutdown tracking before the child exits — tests\surface\bundle.process.test.ts:121-125
+  If dashboard startup fails and the child closes before teardown, the cleanup callback subscribes to an event that has already fired. `child.kill()` cannot trigger another close, so teardown waits until its timeout and obscures the original failure. Create the close promise immediately after spawning, as `hippoServe` already does in `tests/_helpers/spawn-hippo.ts`.

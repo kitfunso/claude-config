@@ -1,0 +1,19 @@
+codex
+The build and focused hook tests passed, but direct comparisons against the parent reproduced two regressions in worker scheduling. Cold pilot sessions can lose their context, and queue pressure can turn an optional recall failure into a failed request.
+
+Full review comments:
+
+- [P2] Keep reader startup outside the pilot arm budget — src\api\claude-hook.ts:66-73
+  With delivery recording and pilot assignment enabled, `isHoldout` now starts its 150 ms budget while `folderFiles.home()` is still starting the project's reader. On a cold store, `budgetedLedger` consequently returns its `holdout` fallback even for a session assigned to `hippo`. I reproduced this with a real worker pool: the parent sent the pin and this commit returned empty text. Wait for the recorder before starting a required pilot check, and cover this ordering in a cold-store test ([AGENTS.md:97](AGENTS.md#L97)).
+
+- [P2] Preserve queue capacity for pins ahead of optional recall — src\api\claude-hook.ts:123-129
+  Posting recall before pins lets the optional read take the last available worker queue slot. The subsequent pins read then throws `StoreBusyError`, failing the whole request with 503 instead of returning pins alone. I reproduced this with `queueMax: 1`, two outstanding reads and dedupe enabled: the parent returned the pin, while this commit rejected the turn. Preserve admission priority for pins when the reader pool is saturated and test both submission orders ([AGENTS.md:97](AGENTS.md#L97)).
+The build and focused hook tests passed, but direct comparisons against the parent reproduced two regressions in worker scheduling. Cold pilot sessions can lose their context, and queue pressure can turn an optional recall failure into a failed request.
+
+Full review comments:
+
+- [P2] Keep reader startup outside the pilot arm budget — src\api\claude-hook.ts:66-73
+  With delivery recording and pilot assignment enabled, `isHoldout` now starts its 150 ms budget while `folderFiles.home()` is still starting the project's reader. On a cold store, `budgetedLedger` consequently returns its `holdout` fallback even for a session assigned to `hippo`. I reproduced this with a real worker pool: the parent sent the pin and this commit returned empty text. Wait for the recorder before starting a required pilot check, and cover this ordering in a cold-store test ([AGENTS.md:97](AGENTS.md#L97)).
+
+- [P2] Preserve queue capacity for pins ahead of optional recall — src\api\claude-hook.ts:123-129
+  Posting recall before pins lets the optional read take the last available worker queue slot. The subsequent pins read then throws `StoreBusyError`, failing the whole request with 503 instead of returning pins alone. I reproduced this with `queueMax: 1`, two outstanding reads and dedupe enabled: the parent returned the pin, while this commit rejected the turn. Preserve admission priority for pins when the reader pool is saturated and test both submission orders ([AGENTS.md:97](AGENTS.md#L97)).

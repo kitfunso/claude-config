@@ -1,0 +1,19 @@
+codex
+The build and focused hook tests passed, but direct comparisons against the parent reproduced two cold-start regressions. The reordered reads can incorrectly suppress pilot responses and pause recall across sessions.
+
+Full review comments:
+
+- [P2] Keep recorder startup outside the pilot arm read budget — src\api\claude-hook.ts:110-110
+  With delivery logging and a pilot enabled, the first request to a cold project now starts the pilot's 150 ms read budget while `folderFiles.home()` is still starting the reader worker. `budgetedLedger()` treats an unanswered arm read as `holdout`, suppressing the entire response. I reproduced this with the same session and store: the parent returned the pin, while this commit returned nothing. Await recorder startup before the budgeted arm lookup when the pilot is active.
+
+- [P2] Prevent cold recorder startup from triggering the recall pause — src\api\claude-hook.ts:123-126
+  Starting `recallWithin()` before the recorder settles charges cold reader startup against the recall deadline. With delivery logging enabled, dedupe off and a 200 ms recall budget, I reproduced a successful recall on the parent but a pins-only response and a five-minute recall pause on this commit. The pause is shared across requests in `boot.ts:452`, so one cold project also suppresses recall for unrelated sessions. Exclude recorder-induced startup contention from the recall timeout or avoid activating the shared pause for that delay.
+The build and focused hook tests passed, but direct comparisons against the parent reproduced two cold-start regressions. The reordered reads can incorrectly suppress pilot responses and pause recall across sessions.
+
+Full review comments:
+
+- [P2] Keep recorder startup outside the pilot arm read budget — src\api\claude-hook.ts:110-110
+  With delivery logging and a pilot enabled, the first request to a cold project now starts the pilot's 150 ms read budget while `folderFiles.home()` is still starting the reader worker. `budgetedLedger()` treats an unanswered arm read as `holdout`, suppressing the entire response. I reproduced this with the same session and store: the parent returned the pin, while this commit returned nothing. Await recorder startup before the budgeted arm lookup when the pilot is active.
+
+- [P2] Prevent cold recorder startup from triggering the recall pause — src\api\claude-hook.ts:123-126
+  Starting `recallWithin()` before the recorder settles charges cold reader startup against the recall deadline. With delivery logging enabled, dedupe off and a 200 ms recall budget, I reproduced a successful recall on the parent but a pins-only response and a five-minute recall pause on this commit. The pause is shared across requests in `boot.ts:452`, so one cold project also suppresses recall for unrelated sessions. Exclude recorder-induced startup contention from the recall timeout or avoid activating the shared pause for that delay.

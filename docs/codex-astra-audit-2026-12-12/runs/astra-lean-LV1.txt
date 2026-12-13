@@ -1,0 +1,31 @@
+codex
+The build and all six focused bundle and migration tests passed, but the existing MCP Docker build does not produce the CLI bundle its entrypoint now requires. The new eager package-root validation also causes a reproduced regression for consumers bundling the public API.
+
+Full review comments:
+
+- [P1] Build the CLI bundle in the MCP Docker image — bin\hippo.js:21-21
+  The MCP Docker image will fail to start with `ERR_MODULE_NOT_FOUND`. `deploy/mcp/Dockerfile:15` builds only with `tsc`, then line 30 launches `node /app/bin/hippo.js mcp`. That build never creates the newly required `dist/bundle/cli.js`. Copy the Rolldown configuration and its input definitions into the Docker build stage and generate the bundle there, or point the image at the unbundled CLI. The new build requirement is also documented in [AGENTS.md:29](AGENTS.md#L29).
+
+- [P2] Defer package-root validation until a package asset is needed — src\host\package-root.ts:22-22
+  Resolving and validating `PACKAGE_ROOT` at module initialization breaks applications that bundle the public `hippo-memory` API into their own Node ESM output. The public entry imports the SQLite executor, so even an application that only calls `tokenize` now throws when the nearest manifest names the consuming application. I reproduced this with Rolldown: the current build throws on the consumer's `package.json`, while the parent revision returns the tokens. Defer resolution until a worker or another package asset is actually needed to preserve the public API as required by [AGENTS.md:20](AGENTS.md#L20).
+
+- [P3] Include bundle configuration in the build freshness check — tests\_build-freshness.ts:45-49
+  After a successful build, changing only `rolldown.config.mjs` or changing an existing input mapping in `scripts/lib/bundle-inputs.mjs` leaves every timestamp examined here unchanged. Running the process tests directly will therefore accept the previous bundle and can report success without exercising the configuration under review. Include both configuration files in the newest-input timestamp used by `staleBundle` so these changes also require a rebuild.
+
+- [P3] Register the dashboard close listener immediately after spawn — tests\surface\bundle.process.test.ts:121-125
+  If the bundled dashboard exits before printing its banner, the child can emit `close` while `waitFor` is still polling. The cleanup callback then subscribes to an event that has already fired and waits until Vitest's hook timeout, adding another failure to the original startup error. Create the `closed` promise immediately after spawning the child, as `hippoServe` already does in `tests/_helpers/spawn-hippo.ts`, and await that promise during cleanup.
+The build and all six focused bundle and migration tests passed, but the existing MCP Docker build does not produce the CLI bundle its entrypoint now requires. The new eager package-root validation also causes a reproduced regression for consumers bundling the public API.
+
+Full review comments:
+
+- [P1] Build the CLI bundle in the MCP Docker image — bin\hippo.js:21-21
+  The MCP Docker image will fail to start with `ERR_MODULE_NOT_FOUND`. `deploy/mcp/Dockerfile:15` builds only with `tsc`, then line 30 launches `node /app/bin/hippo.js mcp`. That build never creates the newly required `dist/bundle/cli.js`. Copy the Rolldown configuration and its input definitions into the Docker build stage and generate the bundle there, or point the image at the unbundled CLI. The new build requirement is also documented in [AGENTS.md:29](AGENTS.md#L29).
+
+- [P2] Defer package-root validation until a package asset is needed — src\host\package-root.ts:22-22
+  Resolving and validating `PACKAGE_ROOT` at module initialization breaks applications that bundle the public `hippo-memory` API into their own Node ESM output. The public entry imports the SQLite executor, so even an application that only calls `tokenize` now throws when the nearest manifest names the consuming application. I reproduced this with Rolldown: the current build throws on the consumer's `package.json`, while the parent revision returns the tokens. Defer resolution until a worker or another package asset is actually needed to preserve the public API as required by [AGENTS.md:20](AGENTS.md#L20).
+
+- [P3] Include bundle configuration in the build freshness check — tests\_build-freshness.ts:45-49
+  After a successful build, changing only `rolldown.config.mjs` or changing an existing input mapping in `scripts/lib/bundle-inputs.mjs` leaves every timestamp examined here unchanged. Running the process tests directly will therefore accept the previous bundle and can report success without exercising the configuration under review. Include both configuration files in the newest-input timestamp used by `staleBundle` so these changes also require a rebuild.
+
+- [P3] Register the dashboard close listener immediately after spawn — tests\surface\bundle.process.test.ts:121-125
+  If the bundled dashboard exits before printing its banner, the child can emit `close` while `waitFor` is still polling. The cleanup callback then subscribes to an event that has already fired and waits until Vitest's hook timeout, adding another failure to the original startup error. Create the `closed` promise immediately after spawning the child, as `hippoServe` already does in `tests/_helpers/spawn-hippo.ts`, and await that promise during cleanup.

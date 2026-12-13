@@ -1,0 +1,55 @@
+codex
+The build, type checks, dependency checks and all 85 process/server test files passed in the normal worktree. However, the MCP Docker image cannot start, bundled library consumers now fail during import, and several build and test gates no longer reliably check the code users execute.
+
+Full review comments:
+
+- [P1] Build the CLI bundle in the MCP Docker image — bin\hippo.js:21-21
+  `deploy/mcp/Dockerfile:15` runs only the two TypeScript compilers, but its entrypoint at line 30 executes `node /app/bin/hippo.js mcp`. Neither compiler produces `dist/bundle/cli.js`, and `.dockerignore` excludes the host's `dist`. Consequently, every image built from this commit exits with `ERR_MODULE_NOT_FOUND` before starting MCP. Include the Rolldown build and its configuration in that image's build stage, as required by [AGENTS.md:29](AGENTS.md#L29).
+
+- [P2] Defer package-root validation for bundled library consumers — src\host\package-root.ts:22-22
+  When another application bundles Hippo, `import.meta.url` points to that application's output. This eager lookup throws on the application's manifest before even an unrelated API can run. I reproduced this with Rolldown consumers of `estimateTokens` and `isLoopback`: both worked with the parent implementation and failed here. The root, `/server`, `/store-kit`, `/search`, `/importers` and `/testing` entry points all reach this lookup. Resolve the package folder only when a feature actually needs Hippo's files, preserving the public APIs required by [AGENTS.md:20](AGENTS.md#L20).
+
+- [P2] Keep startup checks on the CLI paths users actually run — scripts\checks\check-cli-start.mjs:72-72
+  `entryOf` now bypasses `bin/hippo.js` for `--help`, and `verbProbes` does the same for every verb at line 144. I measured three bundle files for the real `hippo --help`, while the build reported 36 unbundled modules. The existing gate therefore cannot catch a new startup import specific to the shipped help or verb path; the new hook row covers only one command. Keep the source-graph checks if useful, but also measure the shipped paths promised by `scripts/checks/README.md:9`.
+
+- [P2] Disable embeddings when seeding the build and test probes — scripts\checks\check-cli-start.mjs:97-99
+  The new `remember` probe uses the default `embeddings.enabled: 'auto'`, and `probeEnv` removes `HIPPO_MODEL_CACHE`. With Transformers.js installed, `rememberLocally` starts a model load that can download weights during `npm run build`, even when the caller configured an offline cache. I confirmed the seed invokes the feature-extraction pipeline with a stand-in provider. The new seeds in `tests/surface/bundle.process.test.ts:47,60` and `tests/db/db-cold-store-concurrency.process.test.ts:169` have the same exposure. Disable embeddings in these temporary stores so unrelated model availability cannot delay the build or exhaust the process-test budget in [AGENTS.md:24](AGENTS.md#L24).
+
+- [P2] Validate emitted chunks in the bundle freshness gate — tests\_build-freshness.ts:63-65
+  `BUNDLE_INPUTS` names only `cli.js` and `index.js`, so the gate never checks `core.js`, `rolldown-runtime.js` or the dynamically imported chunks. I reproduced `staleBundle` returning an empty list with `core.js` missing and again with it older than the TypeScript output. The first case leaves the CLI unable to start; the second can silently test old code alongside new workers. Validate the complete emitted bundle against its inputs, including the bundler configuration, to enforce the freshness requirement in [AGENTS.md:29](AGENTS.md#L29).
+
+- [P2] Update evaluation preflights to check the bundled CLI — bin\hippo.js:21-21
+  `scripts/token-eval/homes.mjs:154` and `scripts/token-eval/z0-hook-diet.mjs:185-188` still accept `dist/cli.js` as proof that the launcher is built. After a TypeScript-only build that file exists, but their subprocesses now need the bundle. The homes check then fails during setup, while the hook-diet evaluation attempts every selected render before reporting failure; an old bundle can produce results from the wrong implementation. Check the selected launcher's actual build output before starting either evaluation, accounting for older checkouts that still use the unbundled entry. See [AGENTS.md:29](AGENTS.md#L29).
+
+- [P3] Register dashboard exit handling immediately after spawning — tests\surface\bundle.process.test.ts:121-125
+  If the dashboard exits before printing its banner, the test polls for 20 seconds and then registers its `close` listener during teardown. The event has already fired, so `await closed` cannot settle and the cleanup consumes another hook timeout. A spawn error also has no listener. Capture the close promise and handle startup failure immediately, as `hippoServe` does in `tests/_helpers/spawn-hippo.ts:73-85`, so the test reports the original failure within its [AGENTS.md:24](AGENTS.md#L24) budget.
+
+- [P3] Preserve parentheses in the dashboard URL file path — tests\surface\bundle.process.test.ts:139-139
+  The non-greedy match stops at the first closing parenthesis anywhere in the path. I reproduced the dashboard test failing with `ENOENT` under a temporary directory named `hippo (work)-…`, although the dashboard started successfully. Parse through the closing delimiter at the end of the banner line, or read the known `dashboard.url` location directly.
+The build, type checks, dependency checks and all 85 process/server test files passed in the normal worktree. However, the MCP Docker image cannot start, bundled library consumers now fail during import, and several build and test gates no longer reliably check the code users execute.
+
+Full review comments:
+
+- [P1] Build the CLI bundle in the MCP Docker image — bin\hippo.js:21-21
+  `deploy/mcp/Dockerfile:15` runs only the two TypeScript compilers, but its entrypoint at line 30 executes `node /app/bin/hippo.js mcp`. Neither compiler produces `dist/bundle/cli.js`, and `.dockerignore` excludes the host's `dist`. Consequently, every image built from this commit exits with `ERR_MODULE_NOT_FOUND` before starting MCP. Include the Rolldown build and its configuration in that image's build stage, as required by [AGENTS.md:29](AGENTS.md#L29).
+
+- [P2] Defer package-root validation for bundled library consumers — src\host\package-root.ts:22-22
+  When another application bundles Hippo, `import.meta.url` points to that application's output. This eager lookup throws on the application's manifest before even an unrelated API can run. I reproduced this with Rolldown consumers of `estimateTokens` and `isLoopback`: both worked with the parent implementation and failed here. The root, `/server`, `/store-kit`, `/search`, `/importers` and `/testing` entry points all reach this lookup. Resolve the package folder only when a feature actually needs Hippo's files, preserving the public APIs required by [AGENTS.md:20](AGENTS.md#L20).
+
+- [P2] Keep startup checks on the CLI paths users actually run — scripts\checks\check-cli-start.mjs:72-72
+  `entryOf` now bypasses `bin/hippo.js` for `--help`, and `verbProbes` does the same for every verb at line 144. I measured three bundle files for the real `hippo --help`, while the build reported 36 unbundled modules. The existing gate therefore cannot catch a new startup import specific to the shipped help or verb path; the new hook row covers only one command. Keep the source-graph checks if useful, but also measure the shipped paths promised by `scripts/checks/README.md:9`.
+
+- [P2] Disable embeddings when seeding the build and test probes — scripts\checks\check-cli-start.mjs:97-99
+  The new `remember` probe uses the default `embeddings.enabled: 'auto'`, and `probeEnv` removes `HIPPO_MODEL_CACHE`. With Transformers.js installed, `rememberLocally` starts a model load that can download weights during `npm run build`, even when the caller configured an offline cache. I confirmed the seed invokes the feature-extraction pipeline with a stand-in provider. The new seeds in `tests/surface/bundle.process.test.ts:47,60` and `tests/db/db-cold-store-concurrency.process.test.ts:169` have the same exposure. Disable embeddings in these temporary stores so unrelated model availability cannot delay the build or exhaust the process-test budget in [AGENTS.md:24](AGENTS.md#L24).
+
+- [P2] Validate emitted chunks in the bundle freshness gate — tests\_build-freshness.ts:63-65
+  `BUNDLE_INPUTS` names only `cli.js` and `index.js`, so the gate never checks `core.js`, `rolldown-runtime.js` or the dynamically imported chunks. I reproduced `staleBundle` returning an empty list with `core.js` missing and again with it older than the TypeScript output. The first case leaves the CLI unable to start; the second can silently test old code alongside new workers. Validate the complete emitted bundle against its inputs, including the bundler configuration, to enforce the freshness requirement in [AGENTS.md:29](AGENTS.md#L29).
+
+- [P2] Update evaluation preflights to check the bundled CLI — bin\hippo.js:21-21
+  `scripts/token-eval/homes.mjs:154` and `scripts/token-eval/z0-hook-diet.mjs:185-188` still accept `dist/cli.js` as proof that the launcher is built. After a TypeScript-only build that file exists, but their subprocesses now need the bundle. The homes check then fails during setup, while the hook-diet evaluation attempts every selected render before reporting failure; an old bundle can produce results from the wrong implementation. Check the selected launcher's actual build output before starting either evaluation, accounting for older checkouts that still use the unbundled entry. See [AGENTS.md:29](AGENTS.md#L29).
+
+- [P3] Register dashboard exit handling immediately after spawning — tests\surface\bundle.process.test.ts:121-125
+  If the dashboard exits before printing its banner, the test polls for 20 seconds and then registers its `close` listener during teardown. The event has already fired, so `await closed` cannot settle and the cleanup consumes another hook timeout. A spawn error also has no listener. Capture the close promise and handle startup failure immediately, as `hippoServe` does in `tests/_helpers/spawn-hippo.ts:73-85`, so the test reports the original failure within its [AGENTS.md:24](AGENTS.md#L24) budget.
+
+- [P3] Preserve parentheses in the dashboard URL file path — tests\surface\bundle.process.test.ts:139-139
+  The non-greedy match stops at the first closing parenthesis anywhere in the path. I reproduced the dashboard test failing with `ENOENT` under a temporary directory named `hippo (work)-…`, although the dashboard started successfully. Parse through the closing delimiter at the end of the banner line, or read the known `dashboard.url` location directly.

@@ -1,0 +1,43 @@
+codex
+The build, type checks, focused process tests and selected CI checks passed. The caller review found a broken MCP Docker entrypoint and reproduced a public API import regression; the startup and freshness gates also miss shipped-code regressions. The full suite was not run.
+
+Full review comments:
+
+- [P1] Build the CLI bundle in the MCP Docker image — bin\hippo.js:21-21
+  `deploy/mcp/Dockerfile:15` runs only the two TypeScript compilations, then its entrypoint runs `/app/bin/hippo.js mcp`. The image therefore lacks `dist/bundle/cli.js` and exits with `ERR_MODULE_NOT_FOUND` before starting MCP. Include the Rolldown configuration and bundle build in that image, as required by [AGENTS.md:29](AGENTS.md#L29).
+
+- [P1] Avoid resolving Hippo's manifest on public API import — src\host\package-root.ts:22-22
+  Bundling a consumer that imports only `createMemory` from `hippo-memory` now throws during module initialization because `import.meta.url` points into the consumer's package. I reproduced this with Rolldown: the new lookup rejected the consumer's manifest, while the previous resolver allowed the import. Resolve installation paths only when needed so unrelated public APIs remain usable, per [AGENTS.md:20](AGENTS.md#L20).
+
+- [P2] Keep startup checks on the shipped CLI entry point — scripts\checks\check-cli-start.mjs:72-72
+  The `--help` probe and every verb probe now bypass `bin/hippo.js` and measure unbundled `dist/cli.js`. The build passes while reporting 36 modules for help, although the shipped launcher actually loads three bundle files. A help-only or verb-specific startup regression can therefore escape the gate. Keep the source-level checks, but also measure the shipped paths identified in [AGENTS.md:29](AGENTS.md#L29).
+
+- [P2] Check the freshness of the executable bundle chunks — tests\_build-freshness.ts:63-65
+  `BUNDLE_INPUTS` names only `cli.js` and `index.js`. The generated `cli.js` merely imports `core.js`, which contains `runCli` and the application logic. An old or missing `core.js` passes this setup check if both entry files are fresh, as does a bundle predating a configuration-only change. Validate the emitted chunks and build configuration so process tests cannot silently exercise old code beside new workers ([AGENTS.md:29](AGENTS.md#L29)).
+
+- [P3] Register the dashboard close listener before startup — tests\surface\bundle.process.test.ts:121-125
+  If the dashboard exits before printing its banner, `waitFor` times out and teardown then subscribes to a `close` event that already fired. The cleanup promise never resolves, adding a hook timeout to the original failure. Create the close promise immediately after spawning, as `hippoServe` does in `tests/_helpers/spawn-hippo.ts:73`.
+
+- [P3] Preserve parentheses in the dashboard ticket path — tests\surface\bundle.process.test.ts:139-139
+  The non-greedy capture stops at the first closing parenthesis. When the temporary directory contains a component such as `Temp (local)`, the test reads a truncated filename and fails despite a healthy dashboard. Match the closing delimiter at the end of the banner line or read the known `dashboard.url` path directly.
+The build, type checks, focused process tests and selected CI checks passed. The caller review found a broken MCP Docker entrypoint and reproduced a public API import regression; the startup and freshness gates also miss shipped-code regressions. The full suite was not run.
+
+Full review comments:
+
+- [P1] Build the CLI bundle in the MCP Docker image — bin\hippo.js:21-21
+  `deploy/mcp/Dockerfile:15` runs only the two TypeScript compilations, then its entrypoint runs `/app/bin/hippo.js mcp`. The image therefore lacks `dist/bundle/cli.js` and exits with `ERR_MODULE_NOT_FOUND` before starting MCP. Include the Rolldown configuration and bundle build in that image, as required by [AGENTS.md:29](AGENTS.md#L29).
+
+- [P1] Avoid resolving Hippo's manifest on public API import — src\host\package-root.ts:22-22
+  Bundling a consumer that imports only `createMemory` from `hippo-memory` now throws during module initialization because `import.meta.url` points into the consumer's package. I reproduced this with Rolldown: the new lookup rejected the consumer's manifest, while the previous resolver allowed the import. Resolve installation paths only when needed so unrelated public APIs remain usable, per [AGENTS.md:20](AGENTS.md#L20).
+
+- [P2] Keep startup checks on the shipped CLI entry point — scripts\checks\check-cli-start.mjs:72-72
+  The `--help` probe and every verb probe now bypass `bin/hippo.js` and measure unbundled `dist/cli.js`. The build passes while reporting 36 modules for help, although the shipped launcher actually loads three bundle files. A help-only or verb-specific startup regression can therefore escape the gate. Keep the source-level checks, but also measure the shipped paths identified in [AGENTS.md:29](AGENTS.md#L29).
+
+- [P2] Check the freshness of the executable bundle chunks — tests\_build-freshness.ts:63-65
+  `BUNDLE_INPUTS` names only `cli.js` and `index.js`. The generated `cli.js` merely imports `core.js`, which contains `runCli` and the application logic. An old or missing `core.js` passes this setup check if both entry files are fresh, as does a bundle predating a configuration-only change. Validate the emitted chunks and build configuration so process tests cannot silently exercise old code beside new workers ([AGENTS.md:29](AGENTS.md#L29)).
+
+- [P3] Register the dashboard close listener before startup — tests\surface\bundle.process.test.ts:121-125
+  If the dashboard exits before printing its banner, `waitFor` times out and teardown then subscribes to a `close` event that already fired. The cleanup promise never resolves, adding a hook timeout to the original failure. Create the close promise immediately after spawning, as `hippoServe` does in `tests/_helpers/spawn-hippo.ts:73`.
+
+- [P3] Preserve parentheses in the dashboard ticket path — tests\surface\bundle.process.test.ts:139-139
+  The non-greedy capture stops at the first closing parenthesis. When the temporary directory contains a component such as `Temp (local)`, the test reads a truncated filename and fails despite a healthy dashboard. Match the closing delimiter at the end of the banner line or read the known `dashboard.url` path directly.

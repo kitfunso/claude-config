@@ -1,0 +1,10 @@
+Review only these changes: git show 752042156be3.
+
+Goal of the change:
+Post-merge review of hippo PR #1482, "perf: faster command-mode prompt hook (compile cache, hook-path chunk)", merged to master as 752042156be3. The commit must do what its title says and break nothing a user, a caller or a test gate relies on (AGENTS.md lines 39-49 keep every test gate).
+
+Read in this order: the types and signatures first; then what is missing (locks, authorization checks, timeouts, unhandled error variants, rollback after a partial failure, idempotency on retry); then dead weight to delete.
+When you find a bug, search the rest of the change and every caller of the code it touches for the same mistake, and report every site in this review.
+Report every finding that meets the review guidelines. There is no limit on the number of findings. The writing-style and reply-length rules in AGENTS.md are for chat replies and do not apply to this review.
+You are done when you have read every changed file and every caller of each changed exported function, and have run the build and the tests that cover the changed files where the worktree allows it.
+Report each finding on its own line as "- [P0|P1|P2|P3] <title> — <path>:<start>-<end>" with the explanation indented below it.

@@ -1,0 +1,25 @@
+codex
+The normal npm build and all six new focused tests passed, but the MCP Docker image still uses the TypeScript-only build and cannot start with the new CLI entrypoint. The build-time hook probe also introduces an unnecessary dependency on embedding model availability when Transformers is installed.
+
+Full review comments:
+
+- [P1] Build the CLI bundle in the MCP Docker image — bin\hippo.js:21-21
+  `deploy/mcp/Dockerfile:15` builds only with `tsc`, then its entrypoint at line 30 runs `node /app/bin/hippo.js mcp`. Neither TypeScript compilation nor the subsequent Docker copies produce `dist/bundle/cli.js`, so every image built from this commit will exit with `ERR_MODULE_NOT_FOUND` before starting the MCP server. Include the Rolldown configuration and bundle inputs in the Docker build stage and generate the bundle before copying `dist`. [AGENTS.md:29](AGENTS.md#L29) identifies this exact build requirement.
+
+- [P2] Disable embeddings in the build-time hook probe — scripts\checks\check-cli-start.mjs:97-99
+  When an optional Transformers package is installed, this `remember` command starts the default embedding pipeline during every `npm run build`. I confirmed the seed invokes `feature-extraction` for `Xenova/all-MiniLM-L6-v2` with a stubbed Transformers package. On a cold cache, `createPipeline` in `src/infra/local-embedder.ts` permits a network download, and `probeEnv` also strips the caller's `HIPPO_MODEL_CACHE` offline setting. The micro-eval CI job installs Transformers before building, so this is an existing build configuration. Seed the temporary store with `embeddings.enabled: false` to keep the startup check independent of model weights and network access.
+
+- [P3] Register the dashboard close listener before waiting for startup — tests\surface\bundle.process.test.ts:121-125
+  If the dashboard exits before printing its banner, `waitFor` times out and `afterEach` registers this `close` listener after the event has already fired. Killing an exited process cannot emit a second `close`, so cleanup waits until the hook timeout and obscures the original startup failure. Create the close promise immediately after `spawn`, as `hippoServe` does in `tests/_helpers/spawn-hippo.ts`, and reject the startup wait on an early exit with the captured output.
+The normal npm build and all six new focused tests passed, but the MCP Docker image still uses the TypeScript-only build and cannot start with the new CLI entrypoint. The build-time hook probe also introduces an unnecessary dependency on embedding model availability when Transformers is installed.
+
+Full review comments:
+
+- [P1] Build the CLI bundle in the MCP Docker image — bin\hippo.js:21-21
+  `deploy/mcp/Dockerfile:15` builds only with `tsc`, then its entrypoint at line 30 runs `node /app/bin/hippo.js mcp`. Neither TypeScript compilation nor the subsequent Docker copies produce `dist/bundle/cli.js`, so every image built from this commit will exit with `ERR_MODULE_NOT_FOUND` before starting the MCP server. Include the Rolldown configuration and bundle inputs in the Docker build stage and generate the bundle before copying `dist`. [AGENTS.md:29](AGENTS.md#L29) identifies this exact build requirement.
+
+- [P2] Disable embeddings in the build-time hook probe — scripts\checks\check-cli-start.mjs:97-99
+  When an optional Transformers package is installed, this `remember` command starts the default embedding pipeline during every `npm run build`. I confirmed the seed invokes `feature-extraction` for `Xenova/all-MiniLM-L6-v2` with a stubbed Transformers package. On a cold cache, `createPipeline` in `src/infra/local-embedder.ts` permits a network download, and `probeEnv` also strips the caller's `HIPPO_MODEL_CACHE` offline setting. The micro-eval CI job installs Transformers before building, so this is an existing build configuration. Seed the temporary store with `embeddings.enabled: false` to keep the startup check independent of model weights and network access.
+
+- [P3] Register the dashboard close listener before waiting for startup — tests\surface\bundle.process.test.ts:121-125
+  If the dashboard exits before printing its banner, `waitFor` times out and `afterEach` registers this `close` listener after the event has already fired. Killing an exited process cannot emit a second `close`, so cleanup waits until the hook timeout and obscures the original startup failure. Create the close promise immediately after `spawn`, as `hippoServe` does in `tests/_helpers/spawn-hippo.ts`, and reject the startup wait on an early exit with the captured output.

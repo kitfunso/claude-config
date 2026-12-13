@@ -1,0 +1,19 @@
+codex
+The build and focused hook tests passed, but direct comparisons against the parent with real SQLite workers reproduced both cold-start regressions. The authentication change showed no separate defect.
+
+Full review comments:
+
+- [P1] Keep recorder startup outside the pilot arm timeout — src\api\claude-hook.ts:109-110
+  With delivery logging and pilot assignment enabled, `isHoldout()` now starts its 150 ms ledger budget while `folderFiles.home()` is still starting the same reader. On a cold pool, the arm lookup queues behind that read and `budgetedLedger` treats the timeout as `holdout` (`budgeted-ledger.ts:123-125`). I reproduced this with real SQLite workers: the parent sent the pin, while this commit returned empty text for the same stored `hippo` session. Await recorder startup before the arm lookup when the pilot is active, or otherwise keep reader startup outside that budget.
+
+- [P2] Avoid pausing recall because a recorder reader is cold — src\api\claude-hook.ts:123-126
+  Starting `recallWithin()` before the recorder settles charges cold reader startup against the recall deadline. With delivery logging enabled and a 250 ms recall budget, I reproduced the parent returning the matching memory while this commit returned only pins and activated the five-minute pause. That pause is shared across the server (`boot.ts:452`), so subsequent warm projects also lose recall. Preserve the overlap for warm readers without letting recorder startup trigger the shared recall pause.
+The build and focused hook tests passed, but direct comparisons against the parent with real SQLite workers reproduced both cold-start regressions. The authentication change showed no separate defect.
+
+Full review comments:
+
+- [P1] Keep recorder startup outside the pilot arm timeout — src\api\claude-hook.ts:109-110
+  With delivery logging and pilot assignment enabled, `isHoldout()` now starts its 150 ms ledger budget while `folderFiles.home()` is still starting the same reader. On a cold pool, the arm lookup queues behind that read and `budgetedLedger` treats the timeout as `holdout` (`budgeted-ledger.ts:123-125`). I reproduced this with real SQLite workers: the parent sent the pin, while this commit returned empty text for the same stored `hippo` session. Await recorder startup before the arm lookup when the pilot is active, or otherwise keep reader startup outside that budget.
+
+- [P2] Avoid pausing recall because a recorder reader is cold — src\api\claude-hook.ts:123-126
+  Starting `recallWithin()` before the recorder settles charges cold reader startup against the recall deadline. With delivery logging enabled and a 250 ms recall budget, I reproduced the parent returning the matching memory while this commit returned only pins and activated the five-minute pause. That pause is shared across the server (`boot.ts:452`), so subsequent warm projects also lose recall. Preserve the overlap for warm readers without letting recorder startup trigger the shared recall pause.

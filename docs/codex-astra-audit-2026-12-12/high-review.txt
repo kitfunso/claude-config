@@ -1,0 +1,25 @@
+codex
+The build and all eight focused tests passed, but the MCP Docker image lacks its new required bundle. The eager package-root check also breaks previously working applications that bundle Hippo's public APIs.
+
+Full review comments:
+
+- [P1] Build the CLI bundle in the MCP Docker image — bin/hippo.js:21-21
+  The MCP Docker image now fails at startup. `deploy/mcp/Dockerfile:15` runs only the two TypeScript compilers, but its entrypoint at line 30 invokes `bin/hippo.js mcp`. This import therefore raises `ERR_MODULE_NOT_FOUND` before the server starts. Copy the Rolldown config and its input definitions into the build stage and generate the bundle there, or point the image at the compiled CLI directly. [AGENTS.md:29](AGENTS.md#L29) confirms that `tsc` alone does not produce the bundle.
+
+- [P2] Defer package-root validation until an asset needs it — src/host/package-root.ts:22-22
+  Applications that bundle Hippo's public APIs now fail during import because `import.meta.url` belongs to the application's bundle, and `hippoPackageFolder` rejects its package name. I reproduced this with Rolldown consumers importing only `createMemory` or `sqliteStore`; both loaded successfully with the parent commit. Resolve the package root lazily at the operations that need Hippo's installed files so unrelated API calls remain usable, as required by [AGENTS.md:20](AGENTS.md#L20).
+
+- [P3] Register the dashboard close listener before teardown — tests/surface/bundle.process.test.ts:121-125
+  If the dashboard exits before printing its banner, the test waits for readiness to time out and then registers a `close` listener after that event has already fired. Teardown consequently waits until Vitest's hook timeout, obscuring the startup failure. Create the `closed` promise immediately after spawning the child, as `hippoServe` in `tests/_helpers/spawn-hippo.ts` does, and reject readiness on an early exit.
+The build and all eight focused tests passed, but the MCP Docker image lacks its new required bundle. The eager package-root check also breaks previously working applications that bundle Hippo's public APIs.
+
+Full review comments:
+
+- [P1] Build the CLI bundle in the MCP Docker image — bin/hippo.js:21-21
+  The MCP Docker image now fails at startup. `deploy/mcp/Dockerfile:15` runs only the two TypeScript compilers, but its entrypoint at line 30 invokes `bin/hippo.js mcp`. This import therefore raises `ERR_MODULE_NOT_FOUND` before the server starts. Copy the Rolldown config and its input definitions into the build stage and generate the bundle there, or point the image at the compiled CLI directly. [AGENTS.md:29](AGENTS.md#L29) confirms that `tsc` alone does not produce the bundle.
+
+- [P2] Defer package-root validation until an asset needs it — src/host/package-root.ts:22-22
+  Applications that bundle Hippo's public APIs now fail during import because `import.meta.url` belongs to the application's bundle, and `hippoPackageFolder` rejects its package name. I reproduced this with Rolldown consumers importing only `createMemory` or `sqliteStore`; both loaded successfully with the parent commit. Resolve the package root lazily at the operations that need Hippo's installed files so unrelated API calls remain usable, as required by [AGENTS.md:20](AGENTS.md#L20).
+
+- [P3] Register the dashboard close listener before teardown — tests/surface/bundle.process.test.ts:121-125
+  If the dashboard exits before printing its banner, the test waits for readiness to time out and then registers a `close` listener after that event has already fired. Teardown consequently waits until Vitest's hook timeout, obscuring the startup failure. Create the `closed` promise immediately after spawning the child, as `hippoServe` in `tests/_helpers/spawn-hippo.ts` does, and reject readiness on an early exit.

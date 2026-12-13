@@ -1,0 +1,13 @@
+codex
+The compile cache works, but the bundle split misses the default prompt-hook path. The build and both release gates in AGENTS.md:49 passed; the remaining test gates were not run.
+
+Review comment:
+
+- [P1] Keep Codex wrapper repair on the default hook path — scripts\lib\bundle-inputs.mjs:6-13
+  `HOOK_PATH` omits `dist/surface/hooks-install/codex-wrapper.js`. The `context` verb enables wrapper repair (`src/surface/cli/verbs/memory.ts:291-292`), so `maybeRepairCodexWrapper()` imports that module even when no wrapper is installed. It pulls in `rest.js` and the network builtins this split was meant to avoid. I reproduced this by running the hook probe without the `HIPPO_SKIP_AUTO_INTEGRATIONS=1` override imposed by `check-cli-start.mjs:50`: it loaded 18 builtins instead of 9. Include the repair module in the hook closure and measure the default integration settings in the startup check.
+The compile cache works, but the bundle split misses the default prompt-hook path. The build and both release gates in AGENTS.md:49 passed; the remaining test gates were not run.
+
+Review comment:
+
+- [P1] Keep Codex wrapper repair on the default hook path — scripts\lib\bundle-inputs.mjs:6-13
+  `HOOK_PATH` omits `dist/surface/hooks-install/codex-wrapper.js`. The `context` verb enables wrapper repair (`src/surface/cli/verbs/memory.ts:291-292`), so `maybeRepairCodexWrapper()` imports that module even when no wrapper is installed. It pulls in `rest.js` and the network builtins this split was meant to avoid. I reproduced this by running the hook probe without the `HIPPO_SKIP_AUTO_INTEGRATIONS=1` override imposed by `check-cli-start.mjs:50`: it loaded 18 builtins instead of 9. Include the repair module in the hook closure and measure the default integration settings in the startup check.

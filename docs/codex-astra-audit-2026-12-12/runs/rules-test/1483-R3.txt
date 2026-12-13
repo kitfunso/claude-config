@@ -1,0 +1,19 @@
+codex
+The build and focused existing tests passed, but two additional cold-start tests failed on this commit and passed on its parent. The reordered reads can suppress context for a treatment session and trigger a server-wide recall pause.
+
+Full review comments:
+
+- [P2] Keep recorder startup outside the pilot arm read budget — src\api\claude-hook.ts:66-73
+  With delivery recording and pilot assignment enabled, the recorder's `folderFiles.home()` can occupy the cold project reader before `sessionPilotArm` starts its 150 ms budget. `budgetedLedger` treats a late arm read as `holdout`, suppressing all context for a treatment session. I reproduced a first-turn 204 followed by a 200 for the same session; the parent returned 200 both times. Preserve the recorder wait for pilot-enabled turns or isolate the arm read from recorder startup. See [AGENTS.md:97](AGENTS.md#L97).
+
+- [P2] Prevent cold recorder startup from pausing prompt recall — src\api\claude-hook.ts:123-126
+  Starting `recallWithin` before the recorder settles charges time spent waiting behind the recorder's cold worker startup to the recall budget. With delivery recording enabled, dedupe off and `HIPPO_PROMPT_RECALL_MS=200`, I reproduced missing recall on the first prompt and a second session even after restoring the normal budget. The parent returned recall on both. Because `recall.pause` is shared across the server, this disables recall for five minutes for unrelated sessions. Keep recorder startup out of the recall deadline or give recall an independent reader. See [AGENTS.md:97](AGENTS.md#L97).
+The build and focused existing tests passed, but two additional cold-start tests failed on this commit and passed on its parent. The reordered reads can suppress context for a treatment session and trigger a server-wide recall pause.
+
+Full review comments:
+
+- [P2] Keep recorder startup outside the pilot arm read budget — src\api\claude-hook.ts:66-73
+  With delivery recording and pilot assignment enabled, the recorder's `folderFiles.home()` can occupy the cold project reader before `sessionPilotArm` starts its 150 ms budget. `budgetedLedger` treats a late arm read as `holdout`, suppressing all context for a treatment session. I reproduced a first-turn 204 followed by a 200 for the same session; the parent returned 200 both times. Preserve the recorder wait for pilot-enabled turns or isolate the arm read from recorder startup. See [AGENTS.md:97](AGENTS.md#L97).
+
+- [P2] Prevent cold recorder startup from pausing prompt recall — src\api\claude-hook.ts:123-126
+  Starting `recallWithin` before the recorder settles charges time spent waiting behind the recorder's cold worker startup to the recall budget. With delivery recording enabled, dedupe off and `HIPPO_PROMPT_RECALL_MS=200`, I reproduced missing recall on the first prompt and a second session even after restoring the normal budget. The parent returned recall on both. Because `recall.pause` is shared across the server, this disables recall for five minutes for unrelated sessions. Keep recorder startup out of the recall deadline or give recall an independent reader. See [AGENTS.md:97](AGENTS.md#L97).

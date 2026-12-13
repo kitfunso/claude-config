@@ -1,0 +1,31 @@
+codex
+The build and focused process tests passed, but the MCP Docker image no longer produces its required CLI entrypoint. A separate consumer-bundle test also confirmed a regression in the public package API.
+
+Full review comments:
+
+- [P1] Build the CLI bundle in the MCP Docker image — bin\hippo.js:21-21
+  `deploy/mcp/Dockerfile:15` only runs the two TypeScript compilers, but its entrypoint at line 30 runs `bin/hippo.js mcp`. The image will therefore exit with `ERR_MODULE_NOT_FOUND` because this new import targets a file neither compiler emits. Copy the Rolldown configuration and bundle inputs into the build stage and run Rolldown there, as required by [AGENTS.md:29](AGENTS.md#L29).
+
+- [P2] Defer package-root discovery until a package asset is needed — src\host\package-root.ts:22-22
+  The public package now reaches this initializer through the SQLite executor. When a downstream application bundles Hippo, `import.meta.url` points into that application, so the manifest check throws before even unrelated APIs can run. I reproduced this with a Rolldown consumer importing only `estimateTokens`: the parent commit succeeded and this commit rejected the consumer's package name. Resolve the root lazily when an asset is actually needed to preserve the public API behavior required by [AGENTS.md:20](AGENTS.md#L20).
+
+- [P3] Include bundle configuration in the freshness check — tests\_build-freshness.ts:45-52
+  Changing `rolldown.config.mjs` without rebuilding leaves every timestamp examined here unchanged, so a direct Vitest run accepts the previous bundle and can pass against code built with different settings. The same applies when an existing entry's source changes in `scripts/lib/bundle-inputs.mjs`. Include both build inputs in the freshness comparison so configuration-only changes cannot bypass the new guard.
+
+- [P3] Register the dashboard close listener immediately after spawn — tests\surface\bundle.process.test.ts:121-125
+  If the dashboard exits before printing its banner, `waitFor` times out and teardown then subscribes to a `close` event that has already fired. The cleanup promise never resolves, adding a second timeout to the startup failure. Create the close promise immediately after spawning, as `hippoServe` already does, and report early exits with the captured output.
+The build and focused process tests passed, but the MCP Docker image no longer produces its required CLI entrypoint. A separate consumer-bundle test also confirmed a regression in the public package API.
+
+Full review comments:
+
+- [P1] Build the CLI bundle in the MCP Docker image — bin\hippo.js:21-21
+  `deploy/mcp/Dockerfile:15` only runs the two TypeScript compilers, but its entrypoint at line 30 runs `bin/hippo.js mcp`. The image will therefore exit with `ERR_MODULE_NOT_FOUND` because this new import targets a file neither compiler emits. Copy the Rolldown configuration and bundle inputs into the build stage and run Rolldown there, as required by [AGENTS.md:29](AGENTS.md#L29).
+
+- [P2] Defer package-root discovery until a package asset is needed — src\host\package-root.ts:22-22
+  The public package now reaches this initializer through the SQLite executor. When a downstream application bundles Hippo, `import.meta.url` points into that application, so the manifest check throws before even unrelated APIs can run. I reproduced this with a Rolldown consumer importing only `estimateTokens`: the parent commit succeeded and this commit rejected the consumer's package name. Resolve the root lazily when an asset is actually needed to preserve the public API behavior required by [AGENTS.md:20](AGENTS.md#L20).
+
+- [P3] Include bundle configuration in the freshness check — tests\_build-freshness.ts:45-52
+  Changing `rolldown.config.mjs` without rebuilding leaves every timestamp examined here unchanged, so a direct Vitest run accepts the previous bundle and can pass against code built with different settings. The same applies when an existing entry's source changes in `scripts/lib/bundle-inputs.mjs`. Include both build inputs in the freshness comparison so configuration-only changes cannot bypass the new guard.
+
+- [P3] Register the dashboard close listener immediately after spawn — tests\surface\bundle.process.test.ts:121-125
+  If the dashboard exits before printing its banner, `waitFor` times out and teardown then subscribes to a `close` event that has already fired. The cleanup promise never resolves, adding a second timeout to the startup failure. Create the close promise immediately after spawning, as `hippoServe` already does, and report early exits with the captured output.
