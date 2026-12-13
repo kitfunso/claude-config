@@ -1,0 +1,19 @@
+The bundled CLI builds successfully, and the focused process tests and type checks passed. However, the MCP Docker image will fail at startup, bundled API consumers regress, and the build and startup checks need tighter isolation.
+
+Full review comments:
+
+- [P1] Build the CLI bundle in the MCP Docker image — bin\hippo.js:21-21
+  The MCP Docker image can no longer start. `deploy/mcp/Dockerfile:15` runs only the two TypeScript compilers, then its entrypoint runs `/app/bin/hippo.js mcp`. Neither compiler produces `dist/bundle/cli.js`, so the new import fails with `ERR_MODULE_NOT_FOUND`. Include the Rolldown configuration and bundle inputs in the image's build stage and generate the bundle before copying `dist` into the runtime image. [AGENTS.md:29](AGENTS.md#L29) documents this build requirement.
+
+- [P2] Defer package-root validation until a package asset is needed — src\host\package-root.ts:22-22
+  The eager lookup breaks applications that bundle the public `hippo-memory` API into their own ESM output. `import.meta.url` then points at the consuming application, whose package name fails this check. I reproduced this with a Rolldown consumer importing only `createMemory`: the base printed the memory content, while this branch threw during module initialization. Resolve and validate the package folder only when a caller needs its assets, so unrelated API calls still work. [AGENTS.md:20](AGENTS.md#L20) requires preserving the public package API.
+
+- [P2] Disable embeddings in the build's hook probe store — scripts\checks\check-cli-start.mjs:97-99
+  When an optional Transformers package is installed, the new `remember` seed starts the default embedding pipeline. I confirmed the seed calls the MiniLM pipeline with a stub provider. `probeEnv` also removes `HIPPO_MODEL_CACHE`, so an offline build loses its configured local-only model path and can attempt a download. This makes `npm run build` depend on model availability and network timing. Seed the temporary store with embeddings disabled before running the probe.
+
+- [P2] Keep a startup gate on the shipped help command — scripts\checks\check-cli-start.mjs:72-72
+  The `--help` probe now runs `dist/cli.js` directly, bypassing both the launcher and the bundle users execute. The build reported 36 modules for help, while recording `node bin/hippo.js --help` showed three bundle files. A new import or failure specific to bundled help can therefore pass this gate, and the hook probe exercises a different command. Keep the unbundled measurement if useful, but also check the actual bin help path against its own baseline.
+
+- [P3] Register the dashboard close listener before awaiting startup — tests\surface\bundle.process.test.ts:121-125
+  If the dashboard exits before printing its banner, the test waits for the startup timeout and then installs its `close` listener during teardown. The child has already emitted that event, so teardown waits until Vitest's hook timeout as well. Create the close promise immediately after spawning, as `hippoServe` does, and reject startup on early exit so the original failure is visible.
+exit=0 secs=277
