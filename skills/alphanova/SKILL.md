@@ -458,9 +458,17 @@ Server-side auto-rejection. Check every one before upload.
 python research/11_gate_guard.py <file>        # static legality, must say LEGAL
 python -m pytest research/tests/test_invariants.py -k <family>   # 6/6
 python runner.py <file> --full --gauge-fix     # from comp6_scientist_release/
+python -I ~/.claude/skills/alphanova/trial_bar.py --since <cycle start> --x <x read>   # or --spa <search json>; must say PASS
 ```
 The guard caught a banned centred window on a training label in cycle 1. Keep it
 in the loop.
+
+The trial bar (13 Dec 2026, Keith's go) blocks an upload whose case is a local
+read: it must beat the best of N tries (Bonferroni t* over the candidate files
+born this cycle), or the declared search's SPA p must be <= 0.05. All 7 S2-C2
+uploads with an honest read failed it, server mean -0.0041. A package fit with
+only an in-sample read is outside this bar (all 8 scored +0.0119 to +0.0310);
+its GATE line says "trial bar: n/a, in-sample read".
 
 ---
 
