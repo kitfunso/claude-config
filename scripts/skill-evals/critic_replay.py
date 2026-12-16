@@ -277,7 +277,8 @@ Group findings that name the same underlying problem under one group number. If 
 group in use, give it that number; otherwise start new groups at {next_group}. Label every id. Return only one ```json
 block:
 {{"labels": [{{"id": "F1", "label": "blocker|advice|wrong", "group": 1, "why": "one sentence"}}]}}"""
-JUDGES = {"critic-code-review": JUDGE_CODE, "critic-codex-review": JUDGE_CODE, "critic-independent-review": JUDGE_CODE}
+JUDGES = {"critic-code-review": JUDGE_CODE, "critic-codex-review": JUDGE_CODE, "critic-independent-review": JUDGE_CODE,
+          "codex-rounds": JUDGE_CODE}
 
 
 def _runs(case: str) -> list[dict]:
