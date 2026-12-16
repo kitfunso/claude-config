@@ -137,6 +137,15 @@ def weekly(model: str = "opus") -> int:
         except Exception:  # noqa: BLE001 - the next critic still runs; the report and exit 2 carry the failure
             failed += 1
             lines += [f"{split.stem}: FAILED", "```", traceback.format_exc()[-1500:], "```"]
+    try:
+        import codex_rounds
+        with cr.lock():
+            res = codex_rounds.weekly_check(model)
+        drops += res["drop"]
+        lines += res["lines"]
+    except Exception:  # noqa: BLE001 - same contract as the loop above
+        failed += 1
+        lines += ["codex-grade: FAILED", "```", traceback.format_exc()[-1500:], "```"]
     reports = cr.ROOT / "reports"
     reports.mkdir(parents=True, exist_ok=True)  # written on every run: the learn job's receipt goes red without it
     (reports / f"weekly-{time.strftime('%Y%m%d')}.md").write_text("\n".join(lines) + "\n", encoding="utf-8")

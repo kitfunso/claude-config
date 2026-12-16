@@ -3,6 +3,7 @@ from pathlib import Path
 
 import pytest
 
+import codex_rounds
 import critic_ledger as cl
 import critic_replay as cr
 
@@ -27,6 +28,7 @@ def box(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> dict:
     monkeypatch.setattr(cr, "mine", lambda critic: None)
     monkeypatch.setattr(cr, "_score", lambda critic, cases: {
         arm: {"cases": 2, "blockers_all": 4, **state["score"][text]} for arm, text in state["arms"].items()})
+    monkeypatch.setattr(codex_rounds, "weekly_check", lambda model="opus": {"drop": False, "lines": ["codex ok"]})
     return state
 
 
@@ -68,4 +70,4 @@ def test_weekly_promotes_a_passed_check_and_alerts_a_drop_once(tmp_path: Path, b
 def test_weekly_failure_still_writes_the_report(tmp_path: Path, box: dict) -> None:
     assert cl.weekly() == 2  # no live prompt file
     report = next((tmp_path / "reports").glob("weekly-*.md")).read_text(encoding="utf-8")
-    assert "c: FAILED" in report
+    assert "c: FAILED" in report and "codex ok" in report  # the Codex step runs after a failed critic

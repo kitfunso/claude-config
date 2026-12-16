@@ -8,6 +8,7 @@ import re
 import shutil
 import subprocess
 import sys
+import time
 import urllib.parse
 from pathlib import Path
 
@@ -189,13 +190,53 @@ def score(arms: list[str]) -> None:
                   f"{s['blocked']} findings, {s['blocked_not_real']} of them not real")
 
 
+HELD = cr.ROOT / "splits-codex" / "heldout.json"  # outside splits/: the plan/code weekly loop reads every file there
+SPREAD = {"real_groups_caught": 1, "blocked_not_real": 1}  # F against F2 on the newest rounds (16 Dec)
+
+
+def _held() -> list[str]:
+    """The newest rounds, frozen on first use so later rounds never move the weekly comparison."""
+    if not HELD.exists():
+        HELD.parent.mkdir(parents=True, exist_ok=True)
+        HELD.write_text(json.dumps([f"g-{n}" for n, m, _ in _splits()["held"] if m["codex"]], indent=1),
+                        encoding="utf-8")
+    return json.loads(HELD.read_text(encoding="utf-8"))
+
+
+def weekly_check(model: str = "opus") -> dict:
+    """Score the live Codex reviewer prompt on the frozen newest rounds when the prompt or the model changed."""
+    import critic_ledger as cl
+    held = _held()
+    sha, path = cl._keep(Path(PROMPT))
+    model_id = cl._resolve(model)
+    rows = cl._rows(GRADE)
+    if any(r["prompt_sha256"] == sha and r["model_id"] == model_id for r in rows):
+        return {"drop": False, "lines": [f"{GRADE}: prompt {sha[:8]} on {model_id} already scored"]}
+    arm = f"{GRADE}-{sha[:8]}-{model_id}-{time.strftime('%Y%m%d')}"
+    if cr.run_arm(GRADE, held, arm, path, model, None):
+        raise RuntimeError(f"{arm}: some runs gave no verdict; run again to resume")
+    names, hits = {h[2:] for h in held}, _merged(arm)[1]
+    s = tally([(m, lab) for n, m, lab in _splits()["train"] + _splits()["held"] if n in names],
+              lambda x: hits.get(x["text"], False))
+    base = next((r for r in reversed(rows) if r["kind"] == "baseline"), None)
+    drops = [f"{k} {base[k]} -> {s[k]} (limit {SPREAD[k]})" for k in SPREAD if base and
+             (base[k] - s[k] if k == "real_groups_caught" else s[k] - base[k]) > SPREAD[k]]
+    cl._add({"critic": GRADE, "kind": "weekly" if drops else "baseline", "arm": arm, "prompt_sha256": sha,
+             "model_id": model_id, "drops": drops, **s})
+    return {"drop": bool(drops), "lines": [
+        f"{GRADE}: prompt {sha[:8]} on {model_id}, {len(held)} newest rounds: real blockers {s['real_groups_caught']}/"
+        f"{s['real_groups']}, blocked {s['blocked']}, not real {s['blocked_not_real']}; "
+        + ("; ".join(drops) if drops else "no drop beyond the spread" if base else "new baseline")]}
+
+
 if __name__ == "__main__":
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    ap.add_argument("cmd", choices=["mine", "grade-cases", "names", "score"])
+    ap.add_argument("cmd", choices=["mine", "grade-cases", "names", "score", "weekly"])
     ap.add_argument("--split", choices=["train", "held"], default="train")
     ap.add_argument("--arms", nargs="*", default=[])
     a = ap.parse_args()
     if a.cmd == "names":
         print(" ".join(f"g-{n}" for n, m, _ in _splits()[a.split] if m["codex"]))
     else:
-        {"mine": mine, "grade-cases": grade_cases, "score": lambda: score(a.arms)}[a.cmd]()
+        {"mine": mine, "grade-cases": grade_cases, "score": lambda: score(a.arms),
+         "weekly": lambda: print("\n".join(weekly_check()["lines"]))}[a.cmd]()
