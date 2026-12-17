@@ -55,7 +55,9 @@ def checked(rows: list[bytes], now: datetime) -> bool:
         if b'"tool_use"' not in raw:
             continue
         row = parse(raw)
-        at = datetime.fromisoformat(str(row.get("timestamp") or "1970-01-01T00:00:00Z").replace("Z", "+00:00"))
+        if not row.get("timestamp"):
+            continue  # api-request-blob rows repeat old messages and carry no time
+        at = datetime.fromisoformat(str(row["timestamp"]).replace("Z", "+00:00"))
         if now - at > FRESH:
             return False
         for block in (row.get("message") or {}).get("content") or []:

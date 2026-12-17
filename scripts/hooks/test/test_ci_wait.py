@@ -26,7 +26,8 @@ def stop(tmp_path: Path, reply: str, command: str, minutes_ago: int, **lists: li
     row = {"type": "assistant", "timestamp": at,
            "message": {"content": [{"type": "tool_use", "name": "Bash", "input": {"command": command}}]}}
     path = tmp_path / "session.jsonl"
-    path.write_text(json.dumps(row, separators=(",", ":")) + "\n", encoding="utf-8")
+    untimed = {"type": "api-request-blob", "message": row["message"]}  # real logs repeat messages with no time
+    path.write_text("".join(json.dumps(r, separators=(",", ":")) + "\n" for r in (row, untimed)), encoding="utf-8")
     payload = {"session_id": "s1", "transcript_path": str(path), "stop_hook_active": True,
                "last_assistant_message": reply, "background_tasks": [], "session_crons": [], **lists}
     done = subprocess.run([sys.executable, str(HOOKS / "ci_wait.py")], input=json.dumps(payload).encode(),
