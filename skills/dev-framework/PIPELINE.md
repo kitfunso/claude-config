@@ -53,7 +53,7 @@ The complete chain. Each stage has entry criteria, gates, exit criteria, and hip
 **Outside-voice rule**: an outside voice (codex OR senior-code-reviewer sub-agent) before code when the plan touches locked contracts, migrations or new architecture, or Keith asked for a review.
 
 **Entry**: SCAFFOLD complete.
-**Exit**: PLAN.md has explicit success criteria per step (Karpathy Goal-Driven Execution), outside voice reviewed, revisions consolidated and applied.
+**Exit**: PLAN.md has explicit success criteria per step (Karpathy Goal-Driven Execution), outside voice reviewed, revisions consolidated and applied. `plan.manifest.json` carries `target_reads`, and `slices` when execute has 2 or more slices.
 **Hippo hook**: `hippo remember "plan locked: <key decisions>"`
 **Block on**: missing per-step success criteria; no outside-voice review.
 

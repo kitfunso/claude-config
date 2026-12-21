@@ -20,6 +20,7 @@ Contains the ordered list of stages that will actually run for the detected `pro
 
 At the end of each stage (per-stage mode):
 - `trajectories/<episode-id>/<stage>.manifest.json`: status, summary, artifacts, optional cost and skill prompt hash.
+- Plan manifests add `target_reads` (`file:line` of each screen or module the plan changes, or `none: <reason>`; absolute paths when the plan spans two repos) and, for 2 or more execute slices, `slices`.
 
 ## Schemas (orchestrator validates against these)
 
