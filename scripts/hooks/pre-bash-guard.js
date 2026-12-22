@@ -4,12 +4,15 @@
  * - Blocks `npm run dev` / `npm start` outside tmux (hangs the session)
  * - Warns before `git push --force` to main/master
  * - Warns before destructive commands (rm -rf, git reset --hard)
+ * - Saves unsaved git work to a patch before a command that can drop it
  */
 const fs = require('fs');
 let record = () => {};
 try { ({ record } = require('./lib/record-component')); } catch (e) { /* recorder missing: keep denying */ }
 let devrlDenial = () => null;
 try { ({ devrlDenial } = require('./lib/devrl-episode-guard')); } catch (e) { process.stderr.write(`devrl episode guard off: ${e.message}\n`); }
+let backUpUnsavedWork = () => ({});
+try { ({ backUpUnsavedWork } = require('./lib/git-work-backup')); } catch (e) { process.stderr.write(`git work backup off: ${e.message}\n`); }
 
 // A sleep poll with no deadline outlives the job it waits on; 17 of them starved every hook on 2026-10-11.
 function unboundedPoll(cmd) {
@@ -76,12 +79,25 @@ function main() {
         process.stderr.write(`devrl episode guard skipped: ${e.message}\n`);
       }
 
+      let saved = {};
+      try {
+        saved = backUpUnsavedWork(cmd, data.cwd);
+      } catch (e) {
+        process.stderr.write(`git work backup skipped: ${e.message}\n`);
+      }
+      if (saved.denial) emit('deny', saved.denial);
+
       // Warn on destructive commands
       if (/\brm\s+-rf\s+[\/~]/.test(cmd) || /git reset --hard/.test(cmd) || /git clean -fd/.test(cmd)) {
-        emit('ask', `Destructive command detected: "${cmd.substring(0, 80)}". Confirm before proceeding.`);
+        emit('ask', `Destructive command detected: "${cmd.substring(0, 80)}". Confirm before proceeding. ${saved.notice || ''}`.trim());
       }
 
-      // Allow everything else: silent exit 0, no output
+      if (saved.notice) {
+        process.stdout.write(JSON.stringify({
+          suppressOutput: true,
+          hookSpecificOutput: { hookEventName: 'PreToolUse', additionalContext: saved.notice },
+        }));
+      }
       process.exit(0);
     } catch (e) {
       // On error, don't block

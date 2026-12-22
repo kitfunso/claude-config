@@ -117,4 +117,4 @@ function devrlDenial(command, sessionId, dbPath = process.env.DEVRL_DB || DEFAUL
   return reasons.join(' ');
 }
 
-module.exports = { scan, devrlDenial };
+module.exports = { scan, dropsWork, devrlDenial, ESCAPE };
