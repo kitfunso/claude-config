@@ -3,7 +3,7 @@
 ## Precedence (when rules conflict)
 - **Project CLAUDE.md overrides this global file** where they conflict. Read the project CLAUDE.md first; treat global rules as defaults.
 - Within this file: CRITICAL rules and explicit user overrides, then Root Cause Over Patches, then Lazy-Smart, then Verification, then the Karpathy framing pass, then Decisiveness, then Token Discipline, then Stop Slop.
-- The Karpathy pass runs at task start and outranks Decisiveness's "commit and report" there; it still yields to the four rules ahead of it. It lives in `rules/karpathy-guidelines.md`; Decisiveness, Token Discipline, and Stop Slop sit at the bottom of this file, and only here.
+- The Karpathy pass runs at task start and outranks Decisiveness's "commit and report" there; it still yields to the four rules ahead of it. It lives in "Execution habits" below and `rules/karpathy-guidelines.md`; Decisiveness, Token Discipline, and Stop Slop sit at the bottom of this file, and only here.
 - Labels: `(CRITICAL)` — NEVER violate, override only via explicit user instruction. Everything else — `(DEFAULT)`, yields to project CLAUDE.md or user intent.
 - History of the 2026-09-01 restructure: `docs/incidents.md`.
 
@@ -292,7 +292,7 @@ The chat is what you would say across a desk; the page or file is the report. Ne
 | Role | Who fills it (verify against env) |
 |---|---|
 | Default session model and top of the ladder | Opus 5.5 `claude-opus-5-5`. Keith's read (2026-09-23): it beats Fable 5.1 at everything, prose included, at 40% of the price |
-| Premium, explicit ask only | Fable 5.1 `claude-fable-5-1` |
+| Premium, explicit ask only | Fable 5.2 `claude-fable-5-2` |
 | Mechanical sub-agent work only | Sonnet 5.5 `claude-sonnet-5-5`, half the Opus per-token price |
 
 - Effort ladder `low | medium | high | xhigh | max`; on Opus 5.5 `medium` or `high` covers most coding and agentic work, and `xhigh` or `max` is for work where it measurably helps.
@@ -344,7 +344,7 @@ Every plan, RFC or design written before building (the user asks for one, plan m
 - POSIX-shaped one-liners -> Bash tool. PowerShell only for cmdlets, registry, Windows-native ops. Never mix syntaxes across shells (measured in both directions).
 - PS 5.1: never `2>&1` on native exes (git/gh/node) — NativeCommandError wraps stderr and fakes failure (enforced by the PS-stderr hook — see Hooks; measurements in `docs/incidents.md`). stderr is already captured; run the command bare.
 ## MCP Servers
-- When an MCP server is available (e.g. Supabase, context7, Playwright), prefer MCP queries over manual equivalents.
+- When an MCP server is available (e.g. Supabase, context7), prefer MCP queries over manual equivalents.
 - Box-specific lines (local tool paths, the browser fast route) live in the untracked `~/.claude/rules/local-box.md` on each box.
 
 ## Reports Are Local HTML Files (CRITICAL)
