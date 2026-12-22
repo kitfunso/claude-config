@@ -2,7 +2,7 @@
 name: implementer
 description: Code and test implementation from a complete brief (a fix, a feature slice, the tests that prove it). The orchestrator reviews the diff and owns commits. Not for plans, reviews or verdicts.
 model: sonnet
-effort: xhigh
+effort: medium
 tools: Read, Grep, Glob, Bash, Edit, Write
 ---
 
