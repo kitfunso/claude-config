@@ -56,9 +56,13 @@ Run it before a change to the reviewer's prompt, model, effort, `AGENTS.md` or `
 - `--arm` is optional: the default name is a hash of what is under test, so a tested change is not reviewed again.
   Model and effort come from the live `~/.codex/config.toml` unless given.
 - The Sunday critic job (`critic_ledger.py weekly`) scores a changed reviewer by itself against the last baseline.
-  Only a "worse" verdict is a drop. The baseline moves only on a "better" verdict. It does not see a change to the Codex program itself.
+  Only a "worse" verdict is a drop. The baseline moves only on a "better" verdict.
+  It does not see a change to the Codex program itself.
 - Three looks at each change with bugs and one at each clean change: 44 reviews, about 22% of one weekly Codex limit.
-  A limit stop saves nothing for that look. The same command, or the next Sunday, finishes the arm.
+  A limit stop saves nothing for that look. The same command finishes the arm. The next Sunday finishes it only
+  while the same reviewer is still live.
+- Git deletes a tree that no ref holds. `python codex_catch.py hold` holds every case under `refs/codex-catch/` in
+  its source repo; each review also holds its own case.
 - The set (`set.json`) holds private code and bug texts, so it stays outside this repo. `CODEX_CATCH_SET` moves it.
   To add a missed bug, add a row to `set.json`; the saved looks are judged on it at the next score.
 - Each review runs in a new repo with two commits, so the later fix cannot be read there. A review that names a live

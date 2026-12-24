@@ -1,4 +1,6 @@
+import contextlib
 import json
+from collections.abc import Iterator
 from pathlib import Path
 
 import pytest
@@ -91,3 +93,25 @@ def test_weekly_runs_the_catch_step_and_keeps_going_when_a_step_fails(tmp_path: 
     monkeypatch.setattr(codex_rounds, "weekly_check", boom)
     monkeypatch.setattr(codex_catch, "weekly_check", lambda: {"drop": False, "lines": ["catch ok"]})
     assert cl.weekly() == 2 and "codex-grade: FAILED" in report() and "catch ok" in report()
+
+
+def test_weekly_runs_the_codex_steps_under_the_lock(box: dict, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    (tmp_path / "splits" / "c.json").unlink()
+    held: list[bool] = []
+    seen: list[tuple[str, bool]] = []
+
+    @contextlib.contextmanager
+    def lock() -> Iterator[None]:
+        held.append(True)
+        try:
+            yield
+        finally:
+            held.pop()
+
+    def step(name: str) -> dict:
+        seen.append((name, bool(held)))
+        return {"drop": False, "lines": []}
+    monkeypatch.setattr(cr, "lock", lock)
+    monkeypatch.setattr(codex_rounds, "weekly_check", lambda model="opus": step(model))
+    monkeypatch.setattr(codex_catch, "weekly_check", lambda: step("catch"))
+    assert cl.weekly("m1") == 0 and seen == [("m1", True), ("catch", True)]

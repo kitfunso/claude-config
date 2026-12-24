@@ -9,6 +9,29 @@ import codex_catch as cc
 import critic_ledger as cl
 
 
+def _proc(seen: list[str], error: BaseException | None = None) -> type:
+    """A stand-in for Popen: keeps the command, and raises `error` in place of an answer."""
+    class Proc:
+        pid = 4242
+
+        def __init__(self, command: list[str], **_: object) -> None:
+            seen.extend(command)
+
+        def __enter__(self) -> "Proc":
+            return self
+
+        def __exit__(self, *_: object) -> None:
+            pass
+
+        def communicate(self, *_: object, **__: object) -> None:
+            if error:
+                raise error
+
+        def kill(self) -> None:
+            pass
+    return Proc
+
+
 REAL_CODEX = cc._codex
 
 
@@ -36,6 +59,8 @@ def lab(home: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     monkeypatch.setattr(cc.Path, "home", lambda: home)
     monkeypatch.setattr(cc, "SET", home / "set")
     monkeypatch.setattr(cc, "BOX", home / "box")
+    monkeypatch.setattr(cc.cr, "ROOT", home / "store")
+    monkeypatch.setattr(cl, "_resolve", lambda _: "j1")
     return home
 
 
@@ -79,7 +104,7 @@ def test_run_saves_looks_skips_void_ones_and_finishes_on_rerun(lab: Path, monkey
     assert not list((lab / "box").glob("*"))
     capsys.readouterr()
     hits = lab / "set" / "arms" / "a" / "one.hits.json"
-    hits.write_text(json.dumps({"bugs": cc.cases()[0]["bugs"], "hits": [["B1"], []]}), encoding="utf-8")
+    hits.write_text(json.dumps({"bugs": cc.cases()[0]["bugs"], "judge": "j1", "hits": [["B1"], []]}), encoding="utf-8")
     assert cc.main(["score", "a"]) == 0
     out = capsys.readouterr().out
     assert "caught 50% of 1 known bugs" in out and "1 blocking findings on 1 clean" in out
@@ -87,6 +112,46 @@ def test_run_saves_looks_skips_void_ones_and_finishes_on_rerun(lab: Path, monkey
     hits.write_text(json.dumps({"bugs": [], "hits": [["B1"], []]}), encoding="utf-8")
     with pytest.raises(RuntimeError, match="nothing saved"):  # the bug list changed, so the judge must run again
         cc.main(["score", "a"])
+
+
+def test_a_new_judge_model_judges_the_saved_looks_again(lab: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    case, calls, now = cc.cases()[0], [], ["j1"]
+    arm = lab / "set" / "arms" / "judged"
+    arm.mkdir(parents=True)
+    (arm / "one.0.json").write_text(json.dumps([{"title": "t", "body": "b", "where": "a:1"}]), encoding="utf-8")
+    real = subprocess.run
+
+    def run(command: list[str], **kw: object) -> subprocess.CompletedProcess:
+        if command[0] != "claude":
+            return real(command, **kw)
+        calls.append(now[0])
+        answer = '```json\n{"matches": [{"finding": "0.0", "bug": "B1"}]}\n```'
+        out = json.dumps({"result": answer, "modelUsage": {now[0]: {"outputTokens": 1}}})
+        return subprocess.CompletedProcess(command, 0, out, "")
+    monkeypatch.setattr(cc.subprocess, "run", run)
+    assert cc.match("judged", case, "j1") == [["B1"]] and cc.match("judged", case, "j1") == [["B1"]]
+    now[0] = "j2"
+    assert cc.match("judged", case, "j2") == [["B1"]] and calls == ["j1", "j2"]
+    assert json.loads((arm / "one.hits.json").read_text(encoding="utf-8"))["judge"] == "j2"
+
+
+def test_a_built_case_outlives_git_clean_up(tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+                                            capsys: pytest.CaptureFixture) -> None:
+    src = tmp_path / "src"
+    subprocess.run(["git", "init", "-q", str(src)], check=True)
+    case = {"repo": str(src), "name": "loose"}
+    for key in ("start", "tree"):  # trees that no ref, index or reflog holds
+        blob = cc._git(src, "hash-object", "-w", "--stdin", data=key.encode()).decode().strip()
+        case[key] = cc._git(src, "mktree", data=f"100644 blob {blob}\ta.txt\n".encode()).decode().strip()
+    monkeypatch.setattr(cc, "SET", tmp_path)
+    (tmp_path / "set.json").write_text(json.dumps([case]), encoding="utf-8")
+    cc.build_repo(case, tmp_path / "one")
+    cc._git(src, "gc", "-q", "--prune=now")
+    cc.build_repo(case, tmp_path / "two")
+    assert (tmp_path / "two" / "a.txt").read_text(encoding="utf-8") == "tree"
+    assert cc.main(["hold"]) == 0 and "of 1 cases" in capsys.readouterr().out
+    with pytest.raises(subprocess.CalledProcessError):  # an illegal ref name fails, it is not rewritten
+        cc.hold_trees({**case, "name": "a b"})
 
 
 def test_live_prompt_matches_what_the_ledger_sends() -> None:
@@ -137,7 +202,7 @@ def live(lab: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> dict:
         root.mkdir(parents=True)
         return "b1", "h1"
 
-    def match(arm: str, case: dict) -> list[list[str]]:
+    def match(arm: str, case: dict, judge: str) -> list[list[str]]:
         return [["B1"] if any(f["title"] == "BUG" for f in fs) else [] for fs in cc.looks(arm, case)]
     monkeypatch.setattr(cc, "SET", tmp_path / "set")
     monkeypatch.setattr(cc, "CODEX_HOME", state["home"])
@@ -146,6 +211,7 @@ def live(lab: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> dict:
     monkeypatch.setattr(cc, "match", match)
     monkeypatch.setattr(cc, "PARALLEL", 1)
     monkeypatch.setattr(cc.cr, "ROOT", state["ledger"])
+    monkeypatch.setattr(cl, "_resolve", lambda _: "j1")
     return state
 
 
@@ -153,7 +219,7 @@ def _change(state: dict, text: str) -> None:
     (state["home"] / "AGENTS.md").write_text(text, encoding="utf-8")
 
 
-def test_the_arm_name_changes_with_each_part_under_test(live: dict) -> None:
+def test_the_arm_name_changes_with_each_part_under_test(live: dict, monkeypatch: pytest.MonkeyPatch) -> None:
     home = live["home"]
     skill = home / "skills" / "code-review"
 
@@ -161,9 +227,15 @@ def test_the_arm_name_changes_with_each_part_under_test(live: dict) -> None:
         return cc.fingerprint(prompt, model, effort, home)
     first = name()
     assert len(first) == 8 and name() == first and name(" p\r\n") == first
+    assert name("a\r\nb") == name("a\nb")
+    assert name("p", "me", "") != name("p", "m", "e")  # without the length of each part these two are equal
+    for constant, value in (("REVIEW_FILE", "r"), ("CONFIG", "c"), ("COMMAND", ("x",))):
+        with monkeypatch.context() as m:
+            m.setattr(cc, constant, value)
+            assert name() != first
     (skill / "evals" / "x.json").write_text("not read", encoding="utf-8")
     assert name() == first
-    others = [name("q"), name(model="n"), name(effort="f"), name("pm", "", "e")]
+    others = [name("q"), name(model="n"), name(effort="f")]
     for path in (home / "AGENTS.md", skill / "SKILL.md"):
         old = path.read_bytes()
         path.write_bytes(old + b".")
@@ -180,10 +252,12 @@ def test_review_gets_the_skill_without_its_evals(lab: Path, tmp_path: Path, monk
         (tmp_path / f).write_text("x", encoding="utf-8")
     (tmp_path / "work" / "root").mkdir(parents=True)
     monkeypatch.setattr(cc, "CODEX_HOME", tmp_path)
-    monkeypatch.setattr(cc.subprocess, "run", lambda *_, **__: None)
+    seen: list[str] = []
+    monkeypatch.setattr(cc.subprocess, "Popen", _proc(seen))
     cc._codex(tmp_path / "work" / "root", "src", "p", "m", "e", tmp_path / "rev")
     copied = tmp_path / "work" / "codex-home" / "skills" / "code-review"
     assert (copied / "ref" / "a.md").is_file() and not (copied / "evals").exists()
+    assert seen[1:] == list(cc.COMMAND)
 
 
 def test_run_takes_the_live_config_and_sunday_does_not_repeat_it(live: dict, capsys: pytest.CaptureFixture) -> None:
@@ -232,13 +306,82 @@ def test_a_look_that_times_out_is_void_and_the_rest_are_saved(live: dict, monkey
     def codex(*a: object) -> tuple[list[dict] | None, str]:
         return REAL_CODEX(*a) if first and first.pop() else fake(*a)
 
-    def hang(*_: object, **__: object) -> None:
-        raise subprocess.TimeoutExpired("codex", 1800)
+    def stuck(box: Path) -> None:
+        raise PermissionError(f"{box} is in use")
+    killed: list[int] = []
     (live["home"] / "auth.json").write_text("{}", encoding="utf-8")
     monkeypatch.setattr(cc, "_codex", codex)
-    monkeypatch.setattr(cc.subprocess, "run", hang)
+    monkeypatch.setattr(cc.subprocess, "Popen", _proc([], subprocess.TimeoutExpired("codex", 1800)))
+    monkeypatch.setattr(cc, "kill_tree", killed.append)
+    monkeypatch.setattr(cc, "drop", stuck)
     left, total, limited, why = cc.review(cc._live(cc._parser().parse_args(["run"])))
     assert (left, total, limited) == (1, 18, False) and why.endswith("no answer in 30 minutes")
+    assert killed == [4242]
+
+
+def test_a_change_during_a_run_voids_it_and_a_broken_look_is_named(live: dict, monkeypatch: pytest.MonkeyPatch) -> None:
+    def codex(*_: object) -> tuple[list[dict], str]:
+        live["calls"] += 1
+        _change(live, "edited mid-run")
+        return [], ""
+    monkeypatch.setattr(cc, "_codex", codex)
+    with pytest.raises(RuntimeError, match="run void, the reviewer changed"):
+        cc.main(["run", "--arm", "a"])
+    assert live["calls"] == 1 and not (cc.SET / "arms").exists()
+
+    def broken(*_: object) -> tuple[str, str]:
+        raise OSError("git gone")
+    monkeypatch.setattr(cc, "build_repo", broken)
+    with pytest.raises(RuntimeError, match="a: c0 look 1: .*git gone"):
+        cc.main(["run", "--arm", "a"])
+
+
+def test_the_second_pass_can_hit_the_limit(live: dict, monkeypatch: pytest.MonkeyPatch) -> None:
+    def codex(*_: object) -> tuple[None, str]:
+        live["calls"] += 1
+        return None, "bad login" if live["calls"] <= 18 else "You've hit your usage limit"
+    monkeypatch.setattr(cc, "_codex", codex)
+    res = cc.weekly_check()
+    assert live["calls"] == 19 and "the Codex limit stopped" in res["lines"][0] and not cl._rows("codex-catch")
+
+
+def test_the_ledger_row_holds_the_whole_score(live: dict) -> None:
+    rows = cc.cases()
+    rows[0]["bugs"].append({"id": "B2", "file": "a", "line": 2, "what": "x"})
+    rows.append({"name": "clean", "goal": "g", "bugs": [], "repo": "src"})
+    (cc.SET / "set.json").write_text(json.dumps(rows), encoding="utf-8")
+    cc.weekly_check()
+    _change(live, "worse")
+    live["catch"] = False
+    line = cc.weekly_check()["lines"][0]
+    first, last = cl._rows("codex-catch")
+    mean, margin = cc.mean_and_margin([[1, 0]] + [[1]] * 5)
+    gain, gain_margin = cc.mean_and_margin([[-1, 0]] + [[-1]] * 5)
+    assert {k: v for k, v in last.items() if k != "date"} == {
+        "critic": "codex-catch", "kind": "weekly", "arm": cc.fingerprint(cc.TEMPLATE, "m", "xhigh", live["home"]),
+        "model": "m", "effort": "xhigh", "catch": 0, "margin": 0, "bugs": 7, "judge": "j1", "false_alarms": 1,
+        "clean": 1, "gain": gain, "gain_margin": gain_margin, "verdict": "worse"}
+    assert (first["catch"], first["margin"], first["bugs"]) == (mean, margin, 7)
+    assert "1 blocking findings on 1 clean changes" in line
+
+
+def test_a_return_to_a_worse_scored_reviewer_alerts(live: dict) -> None:
+    live["catch"] = False
+    cc.weekly_check()
+    _change(live, "better")
+    live["catch"] = True
+    cc.weekly_check()
+    _change(live, "agents")  # back to the first reviewer
+    calls = live["calls"]
+    res = cc.weekly_check()
+    assert res["drop"] and "worse" in res["lines"][0] and live["calls"] == calls
+    assert not cc.weekly_check()["drop"]
+
+
+def test_a_config_with_a_bom_is_read(live: dict) -> None:
+    (live["home"] / "config.toml").write_text('model = "b"\nmodel_reasoning_effort = "low"\n', encoding="utf-8-sig")
+    args = cc._live(cc._parser().parse_args(["run"]))
+    assert (args.model, args.effort) == ("b", "low")
 
 
 def test_a_limit_stop_saves_and_goes_on_and_a_stuck_look_fails(live: dict) -> None:
