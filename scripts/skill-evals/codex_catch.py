@@ -11,6 +11,7 @@ import re
 import shutil
 import subprocess
 import sys
+import time
 import tomllib
 import uuid
 from collections.abc import Callable
@@ -55,7 +56,14 @@ def cases() -> list[dict]:
 
 
 def _git(repo: Path, *args: str, data: bytes | None = None) -> bytes:
-    return subprocess.run(["git", "-C", str(repo), *args], input=data, capture_output=True, check=True).stdout
+    command = ["git", "-C", str(repo), *args]
+    for more in (2, 1, 0):
+        try:
+            return subprocess.run(command, input=data, capture_output=True, check=True).stdout
+        except subprocess.CalledProcessError as e:
+            if not more or b"unable to write file" not in e.stderr:
+                raise
+            time.sleep(0.5)  # Windows antivirus can refuse the write of a fresh object for a moment
 
 
 def drop(box: Path) -> None:
@@ -79,7 +87,11 @@ def _tidy(box: Path) -> None:
 def hold(case: dict) -> None:
     """A ref on the very object each id names: git gc deletes one that nothing holds."""
     for key in ("start", "tree"):
-        _git(Path.home() / case["repo"], "update-ref", f"refs/codex-catch/{case['name']}/{key}", case[key])
+        try:
+            _git(Path.home() / case["repo"], "update-ref", f"refs/codex-catch/{case['name']}/{key}", case[key])
+        except subprocess.CalledProcessError as e:
+            e.add_note(e.stderr.decode(errors="replace").strip().rsplit("\n", 1)[-1])  # the report shows notes
+            raise
 
 
 def build_repo(case: dict, root: Path) -> tuple[str, str]:

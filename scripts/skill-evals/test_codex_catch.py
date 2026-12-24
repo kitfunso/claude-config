@@ -1,6 +1,7 @@
 import json
 import subprocess
 import sys
+import traceback
 from pathlib import Path
 
 import pytest
@@ -154,8 +155,32 @@ def test_a_built_case_outlives_git_clean_up(tmp_path: Path, monkeypatch: pytest.
     cc._git(src, "gc", "-q", "--prune=now")
     cc.build_repo(case, tmp_path / "two")
     assert (tmp_path / "two" / "a.txt").read_text(encoding="utf-8") == "tree"
-    with pytest.raises(subprocess.CalledProcessError):  # an illegal ref name fails, it is not rewritten
+    with pytest.raises(subprocess.CalledProcessError) as bad:  # an illegal ref name fails, it is not rewritten
         cc.hold({**case, "name": "a b"})
+    report = "".join(traceback.format_exception(bad.value))  # what the weekly report prints
+    assert "fatal: " in report and "refs/codex-catch/a b/start" in report and case["start"] in report
+
+
+def test_git_tries_a_refused_write_again_and_no_other_error(monkeypatch: pytest.MonkeyPatch) -> None:
+    errors: list[bytes] = []
+    calls: list[list[str]] = []
+    waits: list[float] = []
+
+    def run(command: list[str], **_: object) -> subprocess.CompletedProcess:
+        calls.append(command)
+        if errors:
+            raise subprocess.CalledProcessError(128, command, stderr=errors.pop(0))
+        return subprocess.CompletedProcess(command, 0, b"ok", b"")
+    monkeypatch.setattr(cc.subprocess, "run", run)
+    monkeypatch.setattr(cc.time, "sleep", waits.append)
+    refused = b"error: unable to write file .git/objects/ab/cd: Permission denied"
+    errors[:] = [refused]
+    assert cc._git(Path("r"), "x") == b"ok" and len(calls) == 2 and waits == [0.5]
+    for errors[:], tries in (([b"fatal: bad object"], 1), ([refused] * 3, 3)):
+        calls.clear()
+        with pytest.raises(subprocess.CalledProcessError):
+            cc._git(Path("r"), "x")
+        assert len(calls) == tries
 
 
 def test_live_prompt_matches_what_the_ledger_sends() -> None:
