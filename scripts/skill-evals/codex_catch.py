@@ -125,8 +125,11 @@ def _codex(root: Path, repo: str, prompt: str, model: str, effort: str, reviewer
     env = {**{k: v for k, v in os.environ.items() if k.upper() not in API_KEYS}, "CODEX_HOME": str(home)}
     log = root.parent / "out.txt"
     with open(log, "w", encoding="utf-8") as out:  # a file, never a pipe: an undrained pipe stalls codex on Windows
-        subprocess.run([str(CODEX), "review", "-c", 'sandbox_mode="read-only"', "-"], input=prompt, stdout=out,
-                       stderr=subprocess.STDOUT, text=True, encoding="utf-8", cwd=root, env=env, timeout=1800, check=False)
+        try:
+            subprocess.run([str(CODEX), "review", "-c", 'sandbox_mode="read-only"', "-"], input=prompt, stdout=out,
+                           stderr=subprocess.STDOUT, text=True, encoding="utf-8", cwd=root, env=env, timeout=1800, check=False)
+        except subprocess.TimeoutExpired:
+            return None, "no answer in 30 minutes"
     logs = [f for f in home.glob("sessions/**/rollout-*.jsonl") if _review(f)]
     if not logs:
         return None, log.read_text(encoding="utf-8", errors="replace").strip()[-300:]
@@ -333,7 +336,8 @@ def weekly_check() -> dict:
     new = res["arms"].get(args.arm)
     if new is None or base and not res["verdict"]:
         raise RuntimeError(f"{args.arm}: no saved reviews to compare with {base}")
-    row = {"critic": CRITIC, "kind": "weekly" if res["verdict"] == "worse" else "baseline", "arm": args.arm,
+    # only a clear gain moves the baseline, so small losses cannot add up unseen
+    row = {"critic": CRITIC, "kind": "baseline" if not base or res["verdict"] == "better" else "weekly", "arm": args.arm,
            "model": args.model, "effort": args.effort, "catch": new["mean"], "margin": new["margin"]}
     line = (f"{CRITIC}: reviewer {args.arm} caught {100 * new['mean']:.0f}% (+/- {100 * new['margin']:.0f}) "
             f"of {new['bugs']} known bugs; ")

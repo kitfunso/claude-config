@@ -9,6 +9,9 @@ import codex_catch as cc
 import critic_ledger as cl
 
 
+REAL_CODEX = cc._codex
+
+
 @pytest.fixture(scope="module")
 def home(tmp_path_factory: pytest.TempPathFactory) -> Path:
     """A home folder with one source repo: a base, a buggy change and a later fix. The set holds two cases on it."""
@@ -206,7 +209,36 @@ def test_a_clear_loss_alerts_once_and_keeps_the_old_baseline(live: dict) -> None
     live["catch"] = True
     res = cc.weekly_check()
     assert f"against {base}" in res["lines"][0] and "cannot tell" in res["lines"][0]
-    assert [r["kind"] for r in cl._rows("codex-catch")] == ["baseline", "weekly", "baseline"]
+    _change(live, "after cannot tell")
+    assert f"against {base}" in cc.weekly_check()["lines"][0]
+    assert [r["kind"] for r in cl._rows("codex-catch")] == ["baseline", "weekly", "weekly", "weekly"]
+
+
+def test_a_clear_gain_becomes_the_baseline(live: dict) -> None:
+    live["catch"] = False
+    cc.weekly_check()
+    _change(live, "better")
+    live["catch"] = True
+    assert "better" in cc.weekly_check()["lines"][0]
+    gain = cl._rows("codex-catch")[-1]
+    assert gain["kind"] == "baseline"
+    _change(live, "next")
+    assert f"against {gain['arm']}" in cc.weekly_check()["lines"][0]
+
+
+def test_a_look_that_times_out_is_void_and_the_rest_are_saved(live: dict, monkeypatch: pytest.MonkeyPatch) -> None:
+    fake, first = cc._codex, [True]
+
+    def codex(*a: object) -> tuple[list[dict] | None, str]:
+        return REAL_CODEX(*a) if first and first.pop() else fake(*a)
+
+    def hang(*_: object, **__: object) -> None:
+        raise subprocess.TimeoutExpired("codex", 1800)
+    (live["home"] / "auth.json").write_text("{}", encoding="utf-8")
+    monkeypatch.setattr(cc, "_codex", codex)
+    monkeypatch.setattr(cc.subprocess, "run", hang)
+    left, total, limited, why = cc.review(cc._live(cc._parser().parse_args(["run"])))
+    assert (left, total, limited) == (1, 18, False) and why.endswith("no answer in 30 minutes")
 
 
 def test_a_limit_stop_saves_and_goes_on_and_a_stuck_look_fails(live: dict) -> None:
