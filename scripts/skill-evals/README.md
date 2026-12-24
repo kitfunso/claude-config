@@ -43,6 +43,27 @@ truth it never saw. The score is the gain over the case's naive baseline, in the
   forbidden path (the source repo, memory stores, rubrics, another run) is void.
 - Every run appends a row to `C:/qmp-replays/replays.tsv`. Compare arms on runs of the same budget only.
 
+## Codex reviewer: does a change catch more real bugs?
+
+`codex_catch.py` reviews past changes again, as they stood at the first review, and counts the known bugs it finds.
+Run it before a change to the reviewer's prompt, model, effort, `AGENTS.md` or `code-review` skill goes live.
+
+    python codex_catch.py run --arm live                        # the reviewer as it is now
+    python codex_catch.py template > new.txt                    # edit new.txt, keep the words in braces
+    python codex_catch.py run --arm new --prompt new.txt        # or --model, --effort, --reviewer FOLDER
+    python codex_catch.py score new live                        # better, worse or cannot tell
+
+- Three looks at each change with bugs and one at each clean change: 44 reviews, about 22% of one weekly Codex limit.
+  A limit stop saves nothing for that look. The same command later finishes the arm.
+- The set (`set.json`) holds private code and bug texts, so it stays outside this repo. `CODEX_CATCH_SET` moves it.
+  To add a missed bug, add a row to `set.json`; the saved looks are judged on it at the next score.
+- Each review runs in a new repo with two commits, so the later fix cannot be read there. A review that names a live
+  copy of the repo or a session log is void. There is no `node_modules` and the disk is read-only, so the reviewer
+  cannot run the tests as it can in a live review. Compare two arms, never an arm with a live review.
+- The arm `first-look` holds the reviews that ran at the time. Its catch rate is too high to use as a baseline,
+  because those same reviews put bugs into the set.
+- "Cannot tell" is common: one score sees a change of about 14 to 17 points in the catch rate, not less.
+
 ## Read these before changing the skill
 
 - Noise: `noise_2se` per split. A change smaller than that is noise.
