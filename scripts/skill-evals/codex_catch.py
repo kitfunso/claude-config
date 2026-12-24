@@ -1,7 +1,6 @@
 """Does a change to the Codex reviewer catch more real bugs? Past changes as first reviewed, their known bugs, and clean ones.
 
 template: print the live review prompt; edit a copy to test a new one. run: review every case. score: one arm, or two.
-hold: keep the code of every case from git clean-up.
 The weekly critic job calls weekly_check, which scores a changed reviewer."""
 import argparse
 import hashlib
@@ -71,23 +70,22 @@ def drop(box: Path) -> None:
 def _tidy(box: Path) -> None:
     """For `finally`: a scratch folder that will not go must not replace the reason the work failed."""
     try:
+        (box / "codex-home" / "auth.json").unlink(missing_ok=True)  # a folder that will not go keeps no login
         drop(box)
     except OSError as e:
         print(f"left {box}: {e}", flush=True)
 
 
-def hold_trees(case: dict) -> list[str]:
-    """The start and end trees, each held by a ref in the source repo: git gc deletes a tree that nothing holds."""
-    src, trees = Path.home() / case["repo"], []
+def hold(case: dict) -> None:
+    """A ref on the very object each id names: git gc deletes one that nothing holds."""
     for key in ("start", "tree"):
-        trees.append(_git(src, "rev-parse", f"{case[key]}^{{tree}}").decode().strip())
-        _git(src, "update-ref", f"refs/codex-catch/{case['name']}/{key}", trees[-1])
-    return trees
+        _git(Path.home() / case["repo"], "update-ref", f"refs/codex-catch/{case['name']}/{key}", case[key])
 
 
 def build_repo(case: dict, root: Path) -> tuple[str, str]:
     """The change as two commits with no other history or remote, so a review cannot read the later fixes."""
-    src, trees = Path.home() / case["repo"], hold_trees(case)
+    src = Path.home() / case["repo"]
+    trees = [_git(src, "rev-parse", f"{case[key]}^{{tree}}").decode().strip() for key in ("start", "tree")]
     root.mkdir(parents=True)
     _git(root, "init", "-q")
     _git(root, "config", "core.longpaths", "true")
@@ -246,6 +244,7 @@ def review(args: argparse.Namespace) -> tuple[int, int, bool, str]:
 
 def run(args: argparse.Namespace) -> int:
     print(f"arm {args.arm}", flush=True)
+    print("waiting here if the Sunday job holds the review lock", flush=True)
     with cr.lock():  # the Sunday job holds it too, so at most PARALLEL reviews run
         left, total, *_ = review(args)
     print(f"{total - left} of {total} saved" + ("; run the same command again to finish" if left else ""))
@@ -361,6 +360,8 @@ def score(new: str, base: str | None) -> int:
 def weekly_check() -> dict:
     """Score the live reviewer when it changed. A clear loss against the last baseline is a drop."""
     import critic_ledger as cl
+    for case in cases():  # before the early return, so a new row is held while the reviewer is unchanged
+        hold(case)
     args = _live(_parser().parse_args(["run"]))
     rows = cl._rows(CRITIC)
     # a return to an older arm is compared again from its saved looks
@@ -387,7 +388,7 @@ def weekly_check() -> dict:
             f"of {new['bugs']} known bugs, {row['false_alarms']} blocking findings on {row['clean']} clean changes; ")
     if base:
         row.update(gain=res["gain"], gain_margin=res["gain_margin"], verdict=res["verdict"])
-        line += (f"against {base}: {100 * res['gain']:+.0f} points (+/- {100 * res['gain_margin']:.0f}), "
+        line += "the baseline reviewer is live again" if base == args.arm else (f"against {base}: {100 * res['gain']:+.0f} points (+/- {100 * res['gain_margin']:.0f}), "
                  f"{res['verdict']}")
     else:
         line += "first baseline"
@@ -399,7 +400,6 @@ def _parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(description=__doc__)
     sub = p.add_subparsers(dest="cmd", required=True)
     sub.add_parser("template")
-    sub.add_parser("hold")
     r = sub.add_parser("run")
     r.add_argument("--arm", help="default: a hash of the prompt, model, effort and reviewer files")
     r.add_argument("--prompt", help="a changed copy of the template")
@@ -418,9 +418,6 @@ def main(argv: list[str] | None = None) -> int:
     args = _parser().parse_args(argv)
     if args.cmd == "template":
         print(TEMPLATE)
-        return 0
-    if args.cmd == "hold":
-        print(f"held the start and end trees of {len([hold_trees(c) for c in cases()])} cases")
         return 0
     return run(_live(args)) if args.cmd == "run" else score(args.new, args.base)
 

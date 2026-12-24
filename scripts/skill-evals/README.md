@@ -60,9 +60,9 @@ Run it before a change to the reviewer's prompt, model, effort, `AGENTS.md` or `
   It does not see a change to the Codex program itself.
 - Three looks at each change with bugs and one at each clean change: 44 reviews, about 22% of one weekly Codex limit.
   A limit stop saves nothing for that look. The same command finishes the arm. The next Sunday finishes it only
-  while the same reviewer is still live.
-- Git deletes a tree that no ref holds. `python codex_catch.py hold` holds every case under `refs/codex-catch/` in
-  its source repo; each review also holds its own case.
+  while the same reviewer is still live. An arm that you name yourself needs the same reviewer until it is full.
+- Git deletes an object that no ref holds. The Sunday job holds each case under `refs/codex-catch/` in its source
+  repo; a new row in `set.json` is held on the next Sunday.
 - The set (`set.json`) holds private code and bug texts, so it stays outside this repo. `CODEX_CATCH_SET` moves it.
   To add a missed bug, add a row to `set.json`; the saved looks are judged on it at the next score.
 - Each review runs in a new repo with two commits, so the later fix cannot be read there. A review that names a live

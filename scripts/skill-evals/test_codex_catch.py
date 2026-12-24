@@ -135,23 +135,27 @@ def test_a_new_judge_model_judges_the_saved_looks_again(lab: Path, monkeypatch: 
     assert json.loads((arm / "one.hits.json").read_text(encoding="utf-8"))["judge"] == "j2"
 
 
-def test_a_built_case_outlives_git_clean_up(tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
-                                            capsys: pytest.CaptureFixture) -> None:
+def test_a_built_case_outlives_git_clean_up(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     src = tmp_path / "src"
     subprocess.run(["git", "init", "-q", str(src)], check=True)
     case = {"repo": str(src), "name": "loose"}
-    for key in ("start", "tree"):  # trees that no ref, index or reflog holds
+    for key in ("start", "tree"):
         blob = cc._git(src, "hash-object", "-w", "--stdin", data=key.encode()).decode().strip()
         case[key] = cc._git(src, "mktree", data=f"100644 blob {blob}\ta.txt\n".encode()).decode().strip()
+    who = ("-c", "user.name=t", "-c", "user.email=t@example.invalid")  # a commit and a tree that nothing holds
+    case["start"] = cc._git(src, *who, "commit-tree", case["start"], "-m", "loose").decode().strip()
     monkeypatch.setattr(cc, "SET", tmp_path)
+    monkeypatch.setattr(cc, "CODEX_HOME", tmp_path)
+    (tmp_path / "config.toml").write_text('model = "m"\nmodel_reasoning_effort = "e"\n', encoding="utf-8")
     (tmp_path / "set.json").write_text(json.dumps([case]), encoding="utf-8")
-    cc.build_repo(case, tmp_path / "one")
+    arm = cc._live(cc._parser().parse_args(["run"])).arm
+    monkeypatch.setattr(cl, "_rows", lambda _: [{"arm": arm}])
+    assert "already scored" in cc.weekly_check()["lines"][0]
     cc._git(src, "gc", "-q", "--prune=now")
     cc.build_repo(case, tmp_path / "two")
     assert (tmp_path / "two" / "a.txt").read_text(encoding="utf-8") == "tree"
-    assert cc.main(["hold"]) == 0 and "of 1 cases" in capsys.readouterr().out
     with pytest.raises(subprocess.CalledProcessError):  # an illegal ref name fails, it is not rewritten
-        cc.hold_trees({**case, "name": "a b"})
+        cc.hold({**case, "name": "a b"})
 
 
 def test_live_prompt_matches_what_the_ledger_sends() -> None:
@@ -182,7 +186,7 @@ def test_score_counts_a_change_as_one_draw_and_can_say_cannot_tell() -> None:
 @pytest.fixture
 def live(lab: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> dict:
     """A live Codex home, a fresh set with six buggy changes, and a fake review that reports what `state` says."""
-    state: dict = {"catch": True, "why": "", "calls": 0, "home": tmp_path / "codex", "ledger": tmp_path / "store"}
+    state: dict = {"catch": True, "why": "", "calls": 0, "judges": [], "home": tmp_path / "codex", "ledger": tmp_path / "store"}
     (state["home"] / "skills" / "code-review" / "evals").mkdir(parents=True)
     (state["home"] / "config.toml").write_text('model = "m"\nmodel_reasoning_effort = "xhigh"\n', encoding="utf-8")
     (state["home"] / "AGENTS.md").write_text("agents", encoding="utf-8")
@@ -203,12 +207,14 @@ def live(lab: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> dict:
         return "b1", "h1"
 
     def match(arm: str, case: dict, judge: str) -> list[list[str]]:
+        state["judges"].append((arm, judge))
         return [["B1"] if any(f["title"] == "BUG" for f in fs) else [] for fs in cc.looks(arm, case)]
     monkeypatch.setattr(cc, "SET", tmp_path / "set")
     monkeypatch.setattr(cc, "CODEX_HOME", state["home"])
     monkeypatch.setattr(cc, "_codex", codex)
     monkeypatch.setattr(cc, "build_repo", build)
     monkeypatch.setattr(cc, "match", match)
+    monkeypatch.setattr(cc, "hold", lambda _: None)  # these cases name no git objects
     monkeypatch.setattr(cc, "PARALLEL", 1)
     monkeypatch.setattr(cc.cr, "ROOT", state["ledger"])
     monkeypatch.setattr(cl, "_resolve", lambda _: "j1")
@@ -263,7 +269,8 @@ def test_review_gets_the_skill_without_its_evals(lab: Path, tmp_path: Path, monk
 def test_run_takes_the_live_config_and_sunday_does_not_repeat_it(live: dict, capsys: pytest.CaptureFixture) -> None:
     assert cc.main(["run"]) == 0
     arm = cc.fingerprint(cc.TEMPLATE, "m", "xhigh", live["home"])
-    assert f"arm {arm}" in capsys.readouterr().out and (cc.SET / "arms" / arm).is_dir()
+    out = capsys.readouterr().out
+    assert f"arm {arm}" in out and "holds the review lock" in out and (cc.SET / "arms" / arm).is_dir()
     calls = live["calls"]
     res = cc.weekly_check()
     assert live["calls"] == calls and not res["drop"] and "first baseline" in res["lines"][0]
@@ -288,12 +295,17 @@ def test_a_clear_loss_alerts_once_and_keeps_the_old_baseline(live: dict) -> None
     assert [r["kind"] for r in cl._rows("codex-catch")] == ["baseline", "weekly", "weekly", "weekly"]
 
 
-def test_a_clear_gain_becomes_the_baseline(live: dict) -> None:
+def test_a_clear_gain_becomes_the_baseline(live: dict, monkeypatch: pytest.MonkeyPatch) -> None:
     live["catch"] = False
     cc.weekly_check()
     _change(live, "better")
     live["catch"] = True
+    ids = iter(("j2", "j3"))  # a second look-up in one compare would give the arms two judges
+    monkeypatch.setattr(cl, "_resolve", lambda _: next(ids))
+    live["judges"].clear()
     assert "better" in cc.weekly_check()["lines"][0]
+    assert len({a for a, _ in live["judges"]}) == 2 and {j for _, j in live["judges"]} == {"j2"}
+    monkeypatch.setattr(cl, "_resolve", lambda _: "j1")
     gain = cl._rows("codex-catch")[-1]
     assert gain["kind"] == "baseline"
     _change(live, "next")
@@ -317,6 +329,7 @@ def test_a_look_that_times_out_is_void_and_the_rest_are_saved(live: dict, monkey
     left, total, limited, why = cc.review(cc._live(cc._parser().parse_args(["run"])))
     assert (left, total, limited) == (1, 18, False) and why.endswith("no answer in 30 minutes")
     assert killed == [4242]
+    assert list(cc.BOX.glob("c-*/codex-home/config.toml")) and not list(cc.BOX.glob("c-*/codex-home/auth.json"))
 
 
 def test_a_change_during_a_run_voids_it_and_a_broken_look_is_named(live: dict, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -376,6 +389,10 @@ def test_a_return_to_a_worse_scored_reviewer_alerts(live: dict) -> None:
     res = cc.weekly_check()
     assert res["drop"] and "worse" in res["lines"][0] and live["calls"] == calls
     assert not cc.weekly_check()["drop"]
+    _change(live, "better")  # the baseline itself
+    res = cc.weekly_check()
+    assert not res["drop"] and res["lines"][0].endswith("; the baseline reviewer is live again")
+    assert cl._rows("codex-catch")[-1]["arm"] == cl._rows("codex-catch")[1]["arm"]
 
 
 def test_a_config_with_a_bom_is_read(live: dict) -> None:
