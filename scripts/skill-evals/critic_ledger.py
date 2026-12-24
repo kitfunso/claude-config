@@ -9,11 +9,13 @@ from __future__ import annotations
 
 import argparse
 import hashlib
+import importlib
 import json
 import subprocess
 import sys
 import time
 import traceback
+from collections.abc import Callable
 from pathlib import Path
 
 import critic_replay as cr
@@ -126,26 +128,27 @@ def _weekly_one(critic: str, model: str) -> dict:
         f"{critic}: live prompt {sha[:8]} was scored by a check: " + ("; ".join(last["drops"]) or "no drop")]}
 
 
+def _step(name: str, run: Callable[[], dict]) -> tuple[bool, bool, list[str]]:
+    """Drop, failed and report lines of one step. A failure never stops the next step; the report and exit 2 carry it."""
+    try:
+        with cr.lock():
+            res = run()
+        return res["drop"], False, res["lines"]
+    except Exception:  # noqa: BLE001
+        return False, True, [f"{name}: FAILED", "```", traceback.format_exc()[-1500:], "```"]
+
+
 def weekly(model: str = "opus") -> int:
     lines, drops, failed = [f"# Critic test {time.strftime('%Y-%m-%d %H:%M')}", ""], 0, 0
-    for split in sorted((cr.ROOT / "splits").glob("*.json")):
-        try:
-            with cr.lock():
-                res = _weekly_one(split.stem, model)
-            drops += res["drop"]
-            lines += res["lines"]
-        except Exception:  # noqa: BLE001 - the next critic still runs; the report and exit 2 carry the failure
-            failed += 1
-            lines += [f"{split.stem}: FAILED", "```", traceback.format_exc()[-1500:], "```"]
-    try:
-        import codex_rounds
-        with cr.lock():
-            res = codex_rounds.weekly_check(model)
-        drops += res["drop"]
-        lines += res["lines"]
-    except Exception:  # noqa: BLE001 - same contract as the loop above
-        failed += 1
-        lines += ["codex-grade: FAILED", "```", traceback.format_exc()[-1500:], "```"]
+    steps = [(split.stem, lambda critic=split.stem: _weekly_one(critic, model))
+             for split in sorted((cr.ROOT / "splits").glob("*.json"))]
+    steps += [("codex-grade", lambda: importlib.import_module("codex_rounds").weekly_check(model)),
+              ("codex-catch", lambda: importlib.import_module("codex_catch").weekly_check())]
+    for name, run in steps:
+        drop, fail, out = _step(name, run)
+        drops += drop
+        failed += fail
+        lines += out
     reports = cr.ROOT / "reports"
     reports.mkdir(parents=True, exist_ok=True)  # written on every run: the learn job's receipt goes red without it
     (reports / f"weekly-{time.strftime('%Y%m%d')}.md").write_text("\n".join(lines) + "\n", encoding="utf-8")

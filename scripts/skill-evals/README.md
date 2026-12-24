@@ -48,13 +48,17 @@ truth it never saw. The score is the gain over the case's naive baseline, in the
 `codex_catch.py` reviews past changes again, as they stood at the first review, and counts the known bugs it finds.
 Run it before a change to the reviewer's prompt, model, effort, `AGENTS.md` or `code-review` skill goes live.
 
-    python codex_catch.py run --arm live                        # the reviewer as it is now
+    python codex_catch.py run                                   # the reviewer as it is now; prints its arm name
     python codex_catch.py template > new.txt                    # edit new.txt, keep the words in braces
-    python codex_catch.py run --arm new --prompt new.txt        # or --model, --effort, --reviewer FOLDER
-    python codex_catch.py score new live                        # better, worse or cannot tell
+    python codex_catch.py run --prompt new.txt                  # or --model, --effort, --reviewer FOLDER
+    python codex_catch.py score NEW LIVE                        # the two arm names: better, worse or cannot tell
 
+- `--arm` is optional: the default name is a hash of what is under test, so a tested change is not reviewed again.
+  Model and effort come from the live `~/.codex/config.toml` unless given.
+- The Sunday critic job (`critic_ledger.py weekly`) scores a changed reviewer by itself against the last baseline.
+  Only a "worse" verdict is a drop. It does not see a change to the Codex program itself.
 - Three looks at each change with bugs and one at each clean change: 44 reviews, about 22% of one weekly Codex limit.
-  A limit stop saves nothing for that look. The same command later finishes the arm.
+  A limit stop saves nothing for that look. The same command, or the next Sunday, finishes the arm.
 - The set (`set.json`) holds private code and bug texts, so it stays outside this repo. `CODEX_CATCH_SET` moves it.
   To add a missed bug, add a row to `set.json`; the saved looks are judged on it at the next score.
 - Each review runs in a new repo with two commits, so the later fix cannot be read there. A review that names a live
@@ -62,7 +66,7 @@ Run it before a change to the reviewer's prompt, model, effort, `AGENTS.md` or `
   cannot run the tests as it can in a live review. Compare two arms, never an arm with a live review.
 - The arm `first-look` holds the reviews that ran at the time. Its catch rate is too high to use as a baseline,
   because those same reviews put bugs into the set.
-- "Cannot tell" is common: one score sees a change of about 14 to 17 points in the catch rate, not less.
+- "Cannot tell" is common and is no drop: one score sees a change of about 14 to 17 points in the catch rate, not less.
 
 ## Read these before changing the skill
 

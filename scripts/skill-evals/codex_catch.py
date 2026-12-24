@@ -1,7 +1,9 @@
 """Does a change to the Codex reviewer catch more real bugs? Past changes as first reviewed, their known bugs, and clean ones.
 
-template: print the live review prompt; edit a copy to test a new one. run: review every case. score: one arm, or two."""
+template: print the live review prompt; edit a copy to test a new one. run: review every case. score: one arm, or two.
+The weekly critic job calls weekly_check, which scores a changed reviewer."""
 import argparse
+import hashlib
 import json
 import math
 import os
@@ -9,6 +11,7 @@ import re
 import shutil
 import subprocess
 import sys
+import tomllib
 import uuid
 from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
@@ -30,6 +33,7 @@ CONFIG = ('model = "{model}"\nmodel_reasoning_effort = "{effort}"\nservice_tier 
 API_KEYS = {"OPENAI_API_KEY", "GEMINI_API_KEY", "GOOGLE_API_KEY"}  # the login runs this; a key would start API billing
 PARALLEL = 3  # Codex allows this many reviews at once on this login
 WEEK_SHARE = 0.5  # percent of the weekly Codex limit one review takes (12 Dec)
+CRITIC = "codex-catch"
 T95 = {4: 2.78, 6: 2.45, 8: 2.31, 10: 2.23, 15: 2.13, 30: 2.04}  # two-sided 5%, by changes minus one
 TEMPLATE = ("Review only these changes: git diff {base}...{head}.\n\nGoal of the change:\n{goal}\n\n{review_file}"
             f"{REVIEW_ORDER}\n{FORMAT}")
@@ -87,6 +91,25 @@ def saw_fixes(commands: list[str], repo: str) -> bool:
     return any(re.search(re.escape(p) + r"(?![\w.-])", c) for c in flat for p in places)
 
 
+def _skill_files(skill: Path) -> list[Path]:
+    """The files of a skill that a review reads, relative to it; evals/ is never read."""
+    found = (f.relative_to(skill) for f in skill.rglob("*") if f.is_file())
+    return sorted((f for f in found if f.parts[0] != "evals"), key=Path.as_posix)
+
+
+def fingerprint(prompt: str, model: str, effort: str, reviewer: Path) -> str:
+    """A short name for everything a review puts under test."""
+    skill = reviewer / "skills" / "code-review"
+    text = prompt.replace("\r\n", "\n").replace("\r", "\n").strip()
+    parts = [p.encode("utf-8") for p in (text, REVIEW_FILE, model, effort)]
+    agents = reviewer / "AGENTS.md"
+    files = [agents] if agents.is_file() else []
+    for f in files + [skill / f for f in _skill_files(skill)]:
+        parts += [f.relative_to(reviewer).as_posix().encode("utf-8"), f.read_bytes()]
+    # each part carries its length, so text cannot move into the next part unseen
+    return hashlib.sha256(b"".join(len(p).to_bytes(8, "big") + p for p in parts)).hexdigest()[:8]
+
+
 def _codex(root: Path, repo: str, prompt: str, model: str, effort: str, reviewer: Path) -> tuple[list[dict] | None, str]:
     """The findings, or None and why the review does not count. The scratch CODEX_HOME holds only what is under test."""
     home = root.parent / "codex-home"
@@ -95,8 +118,10 @@ def _codex(root: Path, repo: str, prompt: str, model: str, effort: str, reviewer
     (home / "config.toml").write_text(CONFIG.format(model=model, effort=effort), encoding="utf-8")
     if (reviewer / "AGENTS.md").is_file():
         shutil.copyfile(reviewer / "AGENTS.md", home / "AGENTS.md")
-    if (reviewer / "skills" / "code-review").is_dir():
-        shutil.copytree(reviewer / "skills" / "code-review", home / "skills" / "code-review")
+    skill = reviewer / "skills" / "code-review"
+    for f in _skill_files(skill):
+        (home / "skills" / "code-review" / f).parent.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(skill / f, home / "skills" / "code-review" / f)
     env = {**{k: v for k, v in os.environ.items() if k.upper() not in API_KEYS}, "CODEX_HOME": str(home)}
     log = root.parent / "out.txt"
     with open(log, "w", encoding="utf-8") as out:  # a file, never a pipe: an undrained pipe stalls codex on Windows
@@ -116,6 +141,23 @@ def place(finding: dict) -> str:
     return f"{at.get('absolute_file_path', '')}:{(at.get('line_range') or {}).get('start', '')}"
 
 
+def _prompt(args: argparse.Namespace) -> str:
+    return Path(args.prompt).read_text(encoding="utf-8") if args.prompt else TEMPLATE
+
+
+def _live(args: argparse.Namespace) -> argparse.Namespace:
+    """Fill the model, effort and arm name that were not given, from the reviewer as it is now."""
+    path = CODEX_HOME / "config.toml"
+    for name, key in (("model", "model"), ("effort", "model_reasoning_effort")):
+        if not getattr(args, name):
+            config = tomllib.loads(path.read_text(encoding="utf-8-sig"))
+            if not config.get(key):
+                raise RuntimeError(f"{path}: no {key}")
+            setattr(args, name, config[key])
+    args.arm = args.arm or fingerprint(_prompt(args), args.model, args.effort, Path(args.reviewer))
+    return args
+
+
 def look(case: dict, n: int, arm: str, args: argparse.Namespace) -> str:
     out = SET / "arms" / arm / f"{case['name']}.{n}.json"
     if out.exists():
@@ -124,7 +166,7 @@ def look(case: dict, n: int, arm: str, args: argparse.Namespace) -> str:
     root = box / "root"
     try:
         base, head = build_repo(case, root)
-        prompt = (Path(args.prompt).read_text(encoding="utf-8") if args.prompt else TEMPLATE)
+        prompt = _prompt(args)
         for key, value in {"base": base, "head": head, "goal": case["goal"],
                            "review_file": REVIEW_FILE + "\n" if (root / "REVIEW.md").is_file() else ""}.items():
             prompt = prompt.replace(f"{{{key}}}", value)
@@ -140,14 +182,18 @@ def look(case: dict, n: int, arm: str, args: argparse.Namespace) -> str:
         drop(box)
 
 
-def run(args: argparse.Namespace) -> int:
+def review(args: argparse.Namespace) -> tuple[int, int, bool, str]:
+    """Run the looks not yet saved: how many are left, of how many, whether the usage limit stopped it, the last reason."""
     jobs = [(c, n) for c in cases() if not args.case or c["name"] in args.case
             for n in range(1, (args.looks if c["bugs"] else 1) + 1)]
     print(f"{len(jobs)} reviews, about {len(jobs) * WEEK_SHARE:.0f}% of one weekly Codex limit", flush=True)
     void: list[str] = []
 
+    def limited() -> bool:
+        return any("usage limit" in v for v in void)
+
     def one(job: tuple[dict, int]) -> None:
-        if any("usage limit" in v for v in void):  # every later call would fail the same way
+        if limited():  # every later call would fail the same way
             return
         if why := look(*job, args.arm, args):
             void.append(why)
@@ -155,7 +201,13 @@ def run(args: argparse.Namespace) -> int:
     with ThreadPoolExecutor(PARALLEL) as pool:
         list(pool.map(one, jobs))
     left = sum(not (SET / "arms" / args.arm / f"{c['name']}.{n}.json").exists() for c, n in jobs)
-    print(f"{len(jobs) - left} of {len(jobs)} saved" + ("; run the same command again to finish" if left else ""))
+    return left, len(jobs), limited(), void[-1] if void else ""
+
+
+def run(args: argparse.Namespace) -> int:
+    print(f"arm {args.arm}", flush=True)
+    left, total, *_ = review(args)
+    print(f"{total - left} of {total} saved" + ("; run the same command again to finish" if left else ""))
     return 1 if left else 0
 
 
@@ -221,50 +273,104 @@ def verdict(gain: float, margin: float) -> str:
     return "better" if gain > 0 else "worse"
 
 
-def score(new: str, base: str | None) -> int:
+def compare(new: str, base: str | None) -> dict:
+    """Each arm's catch numbers, then the gain over base on the changes both reviewed. Stops at an arm with no reviews."""
     buggy = [c for c in cases() if c["bugs"]]
     clean = [c for c in cases() if not c["bugs"]]
-    arms = [a for a in (base, new) if a]
-    got = {a: rates(a, buggy) for a in arms}
-    for a in arms:
+    got = {a: rates(a, buggy) for a in (base, new) if a}
+    res: dict = {"arms": {}, "verdict": None}
+    for a in got:
         if not got[a]:
-            print(f"{a}: no saved reviews")
-            return 2
+            res["arms"][a] = None
+            return res
         mean, margin = mean_and_margin(list(got[a].values()))
         alarms = [sum((f.get("priority") or 0) <= 1 for f in fs) for c in clean for fs in looks(a, c)]
-        print(f"{a}: caught {100 * mean:.0f}% of {sum(map(len, got[a].values()))} known bugs in {len(got[a])} changes "
-              f"(+/- {100 * margin:.0f}); " + (f"{sum(alarms)} blocking findings on {len(alarms)} clean changes" if alarms
-                                               else "no clean change reviewed"))
+        res["arms"][a] = {"mean": mean, "margin": margin, "bugs": sum(map(len, got[a].values())),
+                          "changes": len(got[a]), "alarms": alarms}
+    both = [n for n in got[new] if n in got[base]] if base else []
+    if both:
+        gain, margin = mean_and_margin([[x - y for x, y in zip(got[new][n], got[base][n])] for n in both])
+        res.update(shared=len(both), gain=gain, gain_margin=margin, verdict=verdict(gain, margin))
+    return res
+
+
+def score(new: str, base: str | None) -> int:
+    res = compare(new, base)
+    for a, got in res["arms"].items():
+        if got is None:
+            print(f"{a}: no saved reviews")
+            return 2
+        alarms = got["alarms"]
+        print(f"{a}: caught {100 * got['mean']:.0f}% of {got['bugs']} known bugs in {got['changes']} changes "
+              f"(+/- {100 * got['margin']:.0f}); " + (f"{sum(alarms)} blocking findings on {len(alarms)} clean changes"
+                                                      if alarms else "no clean change reviewed"))
     if base:
-        both = [n for n in got[new] if n in got[base]]
-        if not both:
+        if not res["verdict"]:
             print("no change was reviewed by both")
             return 2
-        gain, margin = mean_and_margin([[x - y for x, y in zip(got[new][n], got[base][n])] for n in both])
-        print(f"{new} against {base}: {100 * gain:+.0f} points (+/- {100 * margin:.0f}) on {len(both)} shared changes: {verdict(gain, margin)}")
+        print(f"{new} against {base}: {100 * res['gain']:+.0f} points (+/- {100 * res['gain_margin']:.0f}) on "
+              f"{res['shared']} shared changes: {res['verdict']}")
     return 0
 
 
-def main(argv: list[str] | None = None) -> int:
+def weekly_check() -> dict:
+    """Score the live reviewer when it changed. A clear loss against the last baseline is a drop."""
+    import critic_ledger as cl
+    args = _live(_parser().parse_args(["run"]))
+    rows = cl._rows(CRITIC)
+    if any(r["arm"] == args.arm for r in rows):
+        return {"drop": False, "lines": [f"{CRITIC}: reviewer {args.arm} already scored"]}
+    left, total, limited, why = review(args)
+    if left and not limited:  # one more pass for the void looks
+        left, total, limited, why = review(args)
+    if limited:
+        return {"drop": False, "lines": [f"{CRITIC}: {total - left} of {total} reviews saved, the Codex limit stopped "
+                                         "the rest; it goes on next week"]}
+    if left:
+        raise RuntimeError(f"{args.arm}: {left} of {total} reviews not saved: {why}")
+    base = next((r["arm"] for r in reversed(rows) if r["kind"] == "baseline"), None)
+    res = compare(args.arm, base)
+    new = res["arms"].get(args.arm)
+    if new is None or base and not res["verdict"]:
+        raise RuntimeError(f"{args.arm}: no saved reviews to compare with {base}")
+    row = {"critic": CRITIC, "kind": "weekly" if res["verdict"] == "worse" else "baseline", "arm": args.arm,
+           "model": args.model, "effort": args.effort, "catch": new["mean"], "margin": new["margin"]}
+    line = (f"{CRITIC}: reviewer {args.arm} caught {100 * new['mean']:.0f}% (+/- {100 * new['margin']:.0f}) "
+            f"of {new['bugs']} known bugs; ")
+    if base:
+        row.update(gain=res["gain"], gain_margin=res["gain_margin"], verdict=res["verdict"])
+        line += (f"against {base}: {100 * res['gain']:+.0f} points (+/- {100 * res['gain_margin']:.0f}), "
+                 f"{res['verdict']}")
+    else:
+        line += "first baseline"
+    cl._add(row)
+    return {"drop": res["verdict"] == "worse", "lines": [line]}
+
+
+def _parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(description=__doc__)
     sub = p.add_subparsers(dest="cmd", required=True)
     sub.add_parser("template")
     r = sub.add_parser("run")
-    r.add_argument("--arm", required=True)
+    r.add_argument("--arm", help="default: a hash of the prompt, model, effort and reviewer files")
     r.add_argument("--prompt", help="a changed copy of the template")
     r.add_argument("--reviewer", default=str(CODEX_HOME), help="folder with the AGENTS.md and code-review skill to test")
-    r.add_argument("--model", default="gpt-6.3-astra")
-    r.add_argument("--effort", default="high")
+    r.add_argument("--model", help="default: the live Codex config")
+    r.add_argument("--effort", help="default: the live Codex config")
     r.add_argument("--looks", type=int, default=3, help="reviews per change with bugs; a clean change gets one")
     r.add_argument("--case", action="append")
     s = sub.add_parser("score")
     s.add_argument("new")
     s.add_argument("base", nargs="?")
-    args = p.parse_args(argv)
+    return p
+
+
+def main(argv: list[str] | None = None) -> int:
+    args = _parser().parse_args(argv)
     if args.cmd == "template":
         print(TEMPLATE)
         return 0
-    return run(args) if args.cmd == "run" else score(args.new, args.base)
+    return run(_live(args)) if args.cmd == "run" else score(args.new, args.base)
 
 
 if __name__ == "__main__":
