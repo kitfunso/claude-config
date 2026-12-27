@@ -13,6 +13,7 @@ import urllib.parse
 from pathlib import Path
 
 import critic_replay as cr
+import jsonl
 
 sys.path.insert(0, str(Path.home() / ".claude" / "dev-framework" / "scripts"))
 from ledger_store import blocks
@@ -36,8 +37,7 @@ def _git(repo: Path, *args: str) -> str:
 
 def _review(log: Path) -> dict | None:
     out = None
-    # splitlines() also cuts at U+2028, which JSON allows inside a string
-    for line in log.read_text(encoding="utf-8").split("\n"):
+    for line in jsonl.lines(log.read_text(encoding="utf-8")):
         if '"ExitedReviewMode"' in line:
             out = json.loads(line)["payload"]["item"].get("review_output") or out
     return out
@@ -158,8 +158,8 @@ def grade_cases() -> None:
 def _arm_policy(arm: str) -> tuple[set[str], dict[str, bool]]:
     """The rounds an arm ran, and for each finding text whether the arm put it in must_fix."""
     ran, hit = set(), {}
-    for x in (cr.ROOT / "runs.jsonl").read_text(encoding="utf-8").split("\n"):
-        r = json.loads(x) if x.strip() else {}
+    for x in jsonl.lines((cr.ROOT / "runs.jsonl").read_text(encoding="utf-8")):
+        r = json.loads(x)
         if r.get("arm") != arm or not r.get("case", "").startswith("g-") or not r.get("verdict"):
             continue
         name = r["case"][2:]

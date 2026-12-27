@@ -252,7 +252,8 @@ def transcript_times(projects: Path, ids: set[str]) -> dict[str, tuple[float, fl
         text = path.read_text(encoding="utf-8", errors="replace")
         if not any(i in text for i in ids):
             continue
-        for line in text.splitlines():
+        # not splitlines(): it also cuts at U+2028, which JSON allows inside a string
+        for line in filter(str.strip, text.split("\n")):
             row = json.loads(line)
             content = (row.get("message") or {}).get("content")
             if not isinstance(content, list) or "timestamp" not in row:
