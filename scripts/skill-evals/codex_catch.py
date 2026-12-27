@@ -167,7 +167,7 @@ def _codex(root: Path, repo: str, prompt: str, model: str, effort: str, reviewer
     logs = [f for f in home.glob("sessions/**/rollout-*.jsonl") if _review(f)]
     if not logs:
         return None, log.read_text(encoding="utf-8", errors="replace").strip()[-300:]
-    ran = [line for f in logs for line in f.read_text(encoding="utf-8").splitlines() if '"CommandExecution"' in line]
+    ran = [line for f in logs for line in f.read_text(encoding="utf-8").split("\n") if '"CommandExecution"' in line]
     if saw_fixes([json.dumps(json.loads(line)["payload"]["item"]["command"]) for line in ran], repo):
         return None, "a command named a live copy of the repo, where the fixes are"
     return _review(logs[0])["findings"], ""

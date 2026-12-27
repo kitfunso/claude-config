@@ -36,7 +36,8 @@ def _git(repo: Path, *args: str) -> str:
 
 def _review(log: Path) -> dict | None:
     out = None
-    for line in log.read_text(encoding="utf-8").splitlines():
+    # splitlines() also cuts at U+2028, which JSON allows inside a string
+    for line in log.read_text(encoding="utf-8").split("\n"):
         if '"ExitedReviewMode"' in line:
             out = json.loads(line)["payload"]["item"].get("review_output") or out
     return out
@@ -157,7 +158,7 @@ def grade_cases() -> None:
 def _arm_policy(arm: str) -> tuple[set[str], dict[str, bool]]:
     """The rounds an arm ran, and for each finding text whether the arm put it in must_fix."""
     ran, hit = set(), {}
-    for x in (cr.ROOT / "runs.jsonl").read_text(encoding="utf-8").splitlines():
+    for x in (cr.ROOT / "runs.jsonl").read_text(encoding="utf-8").split("\n"):
         r = json.loads(x) if x.strip() else {}
         if r.get("arm") != arm or not r.get("case", "").startswith("g-") or not r.get("verdict"):
             continue

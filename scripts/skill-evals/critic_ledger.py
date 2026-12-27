@@ -37,7 +37,7 @@ def _resolve(model: str) -> str:
 
 def _rows(critic: str) -> list[dict]:
     path = cr.ROOT / "ledger.jsonl"
-    rows = [json.loads(x) for x in path.read_text(encoding="utf-8").splitlines() if x.strip()] if path.exists() else []
+    rows = [json.loads(x) for x in path.read_text(encoding="utf-8").split("\n") if x.strip()] if path.exists() else []
     return [r for r in rows if r["critic"] == critic]
 
 

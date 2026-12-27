@@ -161,7 +161,7 @@ def run_one(case_dir: Path, case: dict, cache: Path, arm: str, n: int, budget_mi
     deadline = time.strftime("%H:%M", time.localtime(time.time() + budget_min * 60))
     timed_out = drive(base, prompt(case, arm, budget_min, deadline), case, work, env, budget_min, deadline)
     minutes = (time.monotonic() - started) / 60
-    lines = (work / "transcript.jsonl").read_text(encoding="utf-8", errors="replace").splitlines()
+    lines = (work / "transcript.jsonl").read_text(encoding="utf-8", errors="replace").split("\n")
     checked = audit(lines, arm, tuple(case.get("forbid", ())), str(work))
     graded = subprocess.run([sys.executable, str(case_dir / "grade.py"), str(work / case["submission"]),
                              str(cache / "private")], capture_output=True, text=True, check=True)
