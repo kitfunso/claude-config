@@ -23,6 +23,8 @@ from collections.abc import Iterator
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
+import jsonl
+
 ROOT = Path("C:/critic-replays")
 DB = Path.home() / ".claude" / "dev-framework" / "episodes.db"
 PROJECTS = Path.home() / ".claude" / "projects"
@@ -65,7 +67,7 @@ def _verdict(text: str) -> dict | None:
 def parse_transcript(path: Path, critic: str) -> dict | None:
     """One critic run: brief, file snapshots, verdict and cost. None if it is another agent or has no verdict."""
     try:
-        lines = [json.loads(x) for x in path.read_text(encoding="utf-8", errors="replace").splitlines() if x.strip()]
+        lines = [json.loads(x) for x in jsonl.lines(path.read_text(encoding="utf-8", errors="replace"))]
     except json.JSONDecodeError:  # a killed agent leaves a cut line; its snapshot may miss files, so skip the run
         return None
     first = next((x for x in lines if x.get("type") == "user"), None)
@@ -282,7 +284,7 @@ JUDGES = {"critic-code-review": JUDGE_CODE, "critic-codex-review": JUDGE_CODE, "
 
 
 def _runs(case: str) -> list[dict]:
-    rows = [json.loads(x) for x in (ROOT / "runs.jsonl").read_text(encoding="utf-8").splitlines() if x.strip()]
+    rows = [json.loads(x) for x in jsonl.lines((ROOT / "runs.jsonl").read_text(encoding="utf-8"))]
     return [r for r in rows if r["case"] == case and r.get("verdict")]
 
 

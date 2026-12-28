@@ -448,3 +448,24 @@ def test_a_config_without_model_or_effort_names_the_file(live: dict, text: str |
     with pytest.raises((RuntimeError, FileNotFoundError), match="config.toml"):
         cc.weekly_check()
     assert live["calls"] == 0
+
+
+def test_a_rare_line_break_in_the_review_log_keeps_the_findings(lab: Path, tmp_path: Path,
+                                                                monkeypatch: pytest.MonkeyPatch) -> None:
+    odd = "a\u2028b\u2029c\x85d"
+    items = [{"type": "CommandExecution", "command": ["rg", odd], "aggregated_output": odd},
+             {"type": "ExitedReviewMode", "review_output": {"findings": [{"title": odd}]}}]
+
+    class Review(_proc([])):
+        def communicate(self, *_: object, **__: object) -> None:
+            log = tmp_path / "work" / "codex-home" / "sessions" / "rollout-1.jsonl"
+            log.parent.mkdir(parents=True)
+            log.write_text("".join(json.dumps({"payload": {"item": i}}, ensure_ascii=False) + "\n" for i in items),
+                           encoding="utf-8")
+    (tmp_path / "auth.json").write_text("{}", encoding="utf-8")
+    (tmp_path / "work" / "root").mkdir(parents=True)
+    monkeypatch.setattr(cc, "CODEX_HOME", tmp_path)
+    real = subprocess.Popen  # git runs through Popen too, so only codex is faked
+    monkeypatch.setattr(cc.subprocess, "Popen",
+                        lambda c, *a, **k: (Review if c[0] == str(cc.CODEX) else real)(c, *a, **k))
+    assert REAL_CODEX(tmp_path / "work" / "root", "src", "p", "m", "e", tmp_path / "rev") == ([{"title": odd}], "")

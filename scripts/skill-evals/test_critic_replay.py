@@ -35,6 +35,15 @@ def test_parse_transcript_rebuilds_partial_reads_and_takes_last_verdict(tmp_path
     assert [plan.get(i, "") for i in range(1, 5)] == ["a", "b", "", "d"]
 
 
+def test_parse_transcript_keeps_a_run_with_a_rare_line_break_in_a_message(tmp_path: Path) -> None:
+    t = tmp_path / "agent-u.jsonl"
+    said = 'a\u2028b\u2029c\x85d\n```json\n{"verdict": "pass", "must_fix": []}\n```'
+    rows = [{"type": "user", "message": {"content": "critic-plan-eng.md"}},
+            {"type": "assistant", "message": {"id": "m1", "content": [{"type": "text", "text": said}]}}]
+    t.write_text("".join(json.dumps(r, ensure_ascii=False) + "\n" for r in rows), encoding="utf-8")
+    assert cr.parse_transcript(t, "critic-plan-eng") is not None
+
+
 def test_parse_transcript_skips_other_agents(tmp_path: Path) -> None:
     t = tmp_path / "agent-y.jsonl"
     t.write_text(_line(type="user", message={"content": "Review this diff with critic-code-review.md"}),

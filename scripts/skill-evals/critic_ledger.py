@@ -19,6 +19,7 @@ from collections.abc import Callable
 from pathlib import Path
 
 import critic_replay as cr
+import jsonl
 
 LIVE = Path.home() / ".claude" / "dev-framework" / "prompts"
 UP_IS_GOOD = {"verdict_right": True, "blockers_found": True, "noise": False}
@@ -37,7 +38,7 @@ def _resolve(model: str) -> str:
 
 def _rows(critic: str) -> list[dict]:
     path = cr.ROOT / "ledger.jsonl"
-    rows = [json.loads(x) for x in path.read_text(encoding="utf-8").splitlines() if x.strip()] if path.exists() else []
+    rows = [json.loads(x) for x in jsonl.lines(path.read_text(encoding="utf-8"))] if path.exists() else []
     return [r for r in rows if r["critic"] == critic]
 
 
