@@ -1,10 +1,11 @@
 import assert from 'node:assert/strict'
 import { execFileSync, spawn, spawnSync } from 'node:child_process'
-import { mkdtempSync, readFileSync, utimesSync, writeFileSync } from 'node:fs'
+import { once } from 'node:events'
+import { mkdtempSync, readdirSync, readFileSync, utimesSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { test } from 'node:test'
-import { fileURLToPath } from 'node:url'
+import { fileURLToPath, pathToFileURL } from 'node:url'
 
 import { actions } from '../lib/parse.mjs'
 
@@ -133,4 +134,40 @@ test('parser reads cwd, flags and what each command takes', () => {
   assert.deepEqual(pick('git push'), [{ mode: 'claim', current: true, cwd: undefined }])
   assert.deepEqual(pick('git push origin feat 2>&1 | tail -1'), [{ mode: 'claim', branch: 'feat', cwd: undefined }])
   assert.deepEqual(pick('git push origin feat >out.log 2> /dev/null'), [{ mode: 'claim', branch: 'feat', cwd: undefined }])
+})
+
+test('touch survives another process holding the session file open', async () => {
+  const h = mkdtempSync(join(tmpdir(), 'coord-lock-'))
+  const store = pathToFileURL(join(dirname(CLI), '..', 'lib', 'store.mjs')).href
+  const env = { ...process.env, COORD_HOME: h }
+  const writes = n => `const { touch } = await import(${JSON.stringify(store)}); for (let i = 0; i < ${n}; i++) touch('lock-sid', 'C:/x')`
+  spawnSync(process.execPath, ['--input-type=module', '-e', writes(1)], { env })
+  const file = join(h, 'sessions', 'lock-sid.json')
+  // Readers that lose to a rename mid-swap retry; only the writer's errors count.
+  const reader = spawn(process.execPath, ['-e', `const fs = require('fs'); let said = false
+    const end = Date.now() + 5000
+    while (Date.now() < end) { try { fs.readFileSync(${JSON.stringify(file)}) } catch (e) { if (e.code !== 'ENOENT' && e.code !== 'EPERM') throw e }
+      if (!said) { said = true; process.stdout.write('ready') } }`])
+  await once(reader.stdout, 'data')
+  const r = spawnSync(process.execPath, ['--input-type=module', '-e', writes(10)], { env, encoding: 'utf8' })
+  reader.kill()
+  assert.equal(r.status, 0, r.stderr)
+  assert.deepEqual(readdirSync(join(h, 'sessions')), ['lock-sid.json'])
+})
+
+test('the hook before each git, gh and npm command starts node with no shell, and still refuses', () => {
+  const root = join(dirname(CLI), '..')
+  const { hooks } = JSON.parse(readFileSync(join(root, 'hooks', 'hooks.json'), 'utf8'))
+  assert.equal(coord('sess-node1111', 'claim', 'branch:direct').code, 0)
+  const entries = hooks.PreToolUse.flatMap((group) => group.hooks)
+  assert.deepEqual(entries.map((entry) => entry.if), ['Bash(git *)', 'Bash(gh *)', 'Bash(npm *)'])
+  for (const { command, args = [] } of entries) {
+    const r = spawnSync(command, args.map((arg) => arg.replace('${CLAUDE_PLUGIN_ROOT}', root)), {
+      encoding: 'utf8',
+      env: { ...process.env, COORD_HOME: home },
+      input: JSON.stringify({ session_id: 'sess-node2222', cwd: repo, hook_event_name: 'PreToolUse', tool_name: 'Bash', tool_input: { command: 'git push origin direct' } }),
+    })
+    assert.equal(r.status, 0, r.stderr || String(r.error))
+    assert.match(r.stdout, /"permissionDecision":"deny"/)
+  }
 })

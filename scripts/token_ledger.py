@@ -18,8 +18,10 @@ PROJECTS = Path.home() / ".claude" / "projects"
 CHARS_PER_TOKEN = 4.0
 # $ per MTok: input, output, cache read, 5m write, 1h write. Most specific key first.
 PRICES = {
+    "opus-5-6": (4.0, 20.0, 0.20, 5.0, 8.0),
     "opus-5-5": (4.0, 20.0, 0.20, 5.0, 8.0),
     "opus": (5.0, 25.0, 0.50, 6.25, 10.0),
+    "sonnet-5-6": (2.0, 10.0, 0.10, 2.5, 4.0),
     "sonnet-5": (2.0, 10.0, 0.20, 2.5, 4.0),
     "sonnet": (3.0, 15.0, 0.30, 3.75, 6.0),
     "fable-5-1": (10.0, 50.0, 0.25, 12.5, 20.0),
@@ -175,7 +177,7 @@ def walk(path: Path, ledger: Ledger, since: str, session: str, who: str, until: 
                     ledger.tool_errors[tool_names.get(block.get("tool_use_id"), "?")] += 1
             if d.get("isCompactSummary") and ledger.compactions and ledger.compactions[-1][0] == session and in_window:
                 s, pre, post, m = ledger.compactions[-1]
-                p = price(m or "opus-5-5")
+                p = price(m or "opus-5-6")
                 est = pre * p[2] / 1e6 + text_len(d["message"]["content"]) / CHARS_PER_TOKEN * p[1] / 1e6
                 ledger.cost[("compaction call (estimated)", "cache read + output")] += est
                 ledger.by_who[(who, "compaction (est.)")] += est

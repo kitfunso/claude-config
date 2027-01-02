@@ -1,8 +1,11 @@
+import contextlib
 import json
+from collections.abc import Iterator
 from pathlib import Path
 
 import pytest
 
+import codex_catch
 import codex_rounds
 import critic_ledger as cl
 import critic_replay as cr
@@ -29,6 +32,7 @@ def box(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> dict:
     monkeypatch.setattr(cr, "_score", lambda critic, cases: {
         arm: {"cases": 2, "blockers_all": 4, **state["score"][text]} for arm, text in state["arms"].items()})
     monkeypatch.setattr(codex_rounds, "weekly_check", lambda model="opus": {"drop": False, "lines": ["codex ok"]})
+    monkeypatch.setattr(codex_catch, "weekly_check", lambda: {"drop": False, "lines": ["catch ok"]})
     return state
 
 
@@ -67,7 +71,56 @@ def test_weekly_promotes_a_passed_check_and_alerts_a_drop_once(tmp_path: Path, b
     assert cl.weekly() == 1 and cl.weekly() == 0 and len(box["ran"]) == ran  # a scored prompt never runs again
 
 
+def test_small_losses_keep_the_old_baseline(tmp_path: Path, box: dict) -> None:
+    box["score"].update(A={"verdict_right": 2, "blockers_found": 3, "noise": 5},
+                        A1={"verdict_right": 2, "blockers_found": 3, "noise": 5})
+    box["arms"] = {"A-opus": "A", "A2-opus": "A"}
+    cl.check("c", _prompt(tmp_path, "a.md", "A"), reuse=["A-opus", "A2-opus"])
+    cl.check("c", _prompt(tmp_path, "b.md", "A1"), kind="weekly")  # no worse and no better
+    assert [r["kind"] for r in cl._rows("c") if r["kind"] != "rerun"] == ["baseline", "baseline", "weekly"]
+
+
 def test_weekly_failure_still_writes_the_report(tmp_path: Path, box: dict) -> None:
     assert cl.weekly() == 2  # no live prompt file
     report = next((tmp_path / "reports").glob("weekly-*.md")).read_text(encoding="utf-8")
     assert "c: FAILED" in report and "codex ok" in report  # the Codex step runs after a failed critic
+
+
+def test_weekly_runs_the_catch_step_and_keeps_going_when_a_step_fails(tmp_path: Path, box: dict,
+                                                                      monkeypatch: pytest.MonkeyPatch) -> None:
+    (tmp_path / "splits" / "c.json").unlink()
+
+    def report() -> str:
+        return next((tmp_path / "reports").glob("weekly-*.md")).read_text(encoding="utf-8")
+
+    def boom(*_: object) -> dict:
+        raise RuntimeError("boom")
+    monkeypatch.setattr(codex_catch, "weekly_check", lambda: {"drop": True, "lines": ["catch lost"]})
+    assert cl.weekly() == 1 and "catch lost" in report()
+    monkeypatch.setattr(codex_catch, "weekly_check", boom)
+    assert cl.weekly() == 2 and "codex-catch: FAILED" in report() and "codex ok" in report()
+    monkeypatch.setattr(codex_rounds, "weekly_check", boom)
+    monkeypatch.setattr(codex_catch, "weekly_check", lambda: {"drop": False, "lines": ["catch ok"]})
+    assert cl.weekly() == 2 and "codex-grade: FAILED" in report() and "catch ok" in report()
+
+
+def test_weekly_runs_the_codex_steps_under_the_lock(box: dict, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    (tmp_path / "splits" / "c.json").unlink()
+    held: list[bool] = []
+    seen: list[tuple[str, bool]] = []
+
+    @contextlib.contextmanager
+    def lock() -> Iterator[None]:
+        held.append(True)
+        try:
+            yield
+        finally:
+            held.pop()
+
+    def step(name: str) -> dict:
+        seen.append((name, bool(held)))
+        return {"drop": False, "lines": []}
+    monkeypatch.setattr(cr, "lock", lock)
+    monkeypatch.setattr(codex_rounds, "weekly_check", lambda model="opus": step(model))
+    monkeypatch.setattr(codex_catch, "weekly_check", lambda: step("catch"))
+    assert cl.weekly("m1") == 0 and seen == [("m1", True), ("catch", True)]

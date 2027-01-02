@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Where wall-clock goes per human prompt: model thinking, tools, background waits, and stops for approval.
 
-Usage: python time_ledger.py [--since YYYY-MM-DD] [--until ISO] [--skip SESSION_PREFIX] [--stops]
+Usage: python time_ledger.py [--since YYYY-MM-DD] [--until ISO] [--skip SESSION_PREFIX] [--stops] [--corrections]
 Companion to token_ledger.py, which prices the same transcripts. Main-thread rows only.
 """
 
@@ -23,6 +23,14 @@ APPROVAL = re.compile(
     r"confirm(ed)?|ship it|lgtm|carry on|keep going|all of them|both)\b",
     re.I,
 )
+CORRECTION = re.compile(
+    r"(?i)\b(wtf|what the fuck|why (are|did|is|would|do) (you|this|we|it)|i (didn.?t|did not|never) "
+    r"(say|said|ask|asked|add|added|tell|told)|i (just |already )?told you|not what i (asked|said|meant|want)|"
+    r"stop (doing|using|pointing|being|adding|asking)|you (are|were) (lying|wrong)|did you (even )?(answer|read|check)|"
+    r"please do not|can you not|you added|take it out|how many times|i said|why the (fuck|hell)|what the hell|"
+    r"what do you mean|confusing me|are you serious)\b"
+)
+MAX_CORRECTION_CHARS = 1500
 LIMIT_HIT = re.compile(r"^\W*(?:you've hit your [\w-]+ limit|[\w -]*usage limit reached)\b", re.I)
 WAKERS = (
     ("workflow", r"workflow"),
@@ -145,6 +153,20 @@ def approval_gaps(rows: list[dict]) -> list[tuple[float, dict, dict]]:
             and not LIMIT_HIT.match(prev["last_text"])]
 
 
+def corrections(rows: list[dict]) -> list[dict]:
+    """Prompts that read like Keith correcting the reply before: short, and matching CORRECTION."""
+    return [r for r in rows if len(r["prompt"]) < MAX_CORRECTION_CHARS and CORRECTION.search(r["prompt"])]
+
+
+def list_corrections(rows: list[dict]) -> None:
+    found = corrections(rows)
+    for r in found:
+        print(json.dumps({"ts": r["t0"].isoformat(timespec="seconds"), "session": r["session"],
+                          "prompt": " ".join(r["prompt"].split())[:200]}))
+    print(json.dumps({"corrections": len(found), "prompts": len(rows),
+                      "per_100": round(100 * len(found) / len(rows), 2) if rows else None}))
+
+
 def stops(rows: list[dict], show: bool) -> None:
     found = approval_gaps(rows)
     gaps = [gap for gap, _, _ in found]
@@ -192,10 +214,15 @@ def main() -> None:
     ap.add_argument("--until", default="9999")
     ap.add_argument("--skip", default="")
     ap.add_argument("--stops", action="store_true", help="print what the last reply said before each approval-only prompt")
+    ap.add_argument("--corrections", action="store_true", help="print each correction-like prompt as one JSON line")
     args = ap.parse_args()
     # Redirected output takes the ANSI code page on Windows, which cannot encode every character in a quoted reply.
     sys.stdout.reconfigure(errors="replace")
-    report(load_rows(args.since, args.until, args.skip), args.stops)
+    rows = load_rows(args.since, args.until, args.skip)
+    if args.corrections:
+        list_corrections(rows)
+        return
+    report(rows, args.stops)
 
 
 if __name__ == "__main__":

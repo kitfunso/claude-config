@@ -114,6 +114,68 @@ def test_pre_tool_use_ignores_other_tools(monkeypatch: pytest.MonkeyPatch) -> No
     assert sc.pre_tool_use({"tool_name": "Bash", "tool_input": brief()}) is None
 
 
+def prompted(tmp_path: Path, text: str) -> Path:
+    row = {"type": "user", "isSidechain": False, "origin": {"kind": "human"},
+           "message": {"role": "user", "content": [{"type": "text", "text": text}]}}
+    path = tmp_path / "session.jsonl"
+    path.write_text(json.dumps(row) + "\n", encoding="utf-8")
+    return path
+
+
+def spawn(path: Path | None, **over: object) -> dict:
+    payload = {"tool_name": "Agent", "tool_input": brief(**over)}
+    if path is not None:
+        payload["transcript_path"] = str(path)
+    return payload
+
+
+def test_fable_without_an_ask_is_denied(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(sc, "record", lambda **kw: None)
+    out = sc.pre_tool_use(spawn(prompted(tmp_path, "build the scorecard"), model="fable"))
+    assert out is not None
+    spec = out["hookSpecificOutput"]
+    assert spec["hookEventName"] == "PreToolUse" and spec["permissionDecision"] == "deny"
+    assert "Model Routing" in spec["permissionDecisionReason"] and "opus or sonnet" in spec["permissionDecisionReason"]
+    assert "updatedInput" not in spec
+
+
+def test_fable_with_a_missing_transcript_is_denied(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(sc, "record", lambda **kw: None)
+    for path in (None, tmp_path / "gone.jsonl"):
+        out = sc.pre_tool_use(spawn(path, model="fable"))
+        assert out is not None and out["hookSpecificOutput"]["permissionDecision"] == "deny"
+
+
+def test_the_fable_deny_is_recorded(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    seen: list[dict] = []
+    monkeypatch.setattr(sc, "record", lambda **kw: seen.append(kw))
+    sc.pre_tool_use(spawn(prompted(tmp_path, "build it"), model="fable"))
+    assert len(seen) == 1 and seen[0]["blocked"] is True and seen[0]["notes"] == sc.FABLE_DENY
+
+
+@pytest.mark.parametrize("ask", ["use fable for this agent", "Fable please", "run it on FABLE"])
+def test_fable_passes_when_the_prompt_asks_for_it(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, ask: str) -> None:
+    monkeypatch.setattr(sc, "record", lambda **kw: None)
+    assert sc.pre_tool_use(spawn(prompted(tmp_path, ask), model="fable")) is None
+
+
+def test_a_word_that_only_contains_fable_is_not_an_ask(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(sc, "record", lambda **kw: None)
+    out = sc.pre_tool_use(spawn(prompted(tmp_path, "write a fables chapter"), model="fable"))
+    assert out is not None and out["hookSpecificOutput"]["permissionDecision"] == "deny"
+
+
+def test_opus_and_sonnet_are_untouched_by_the_fable_check(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(sc, "record", lambda **kw: None)
+    path = prompted(tmp_path, "build the scorecard")
+    assert sc.pre_tool_use(spawn(path, model="sonnet")) is None
+    kept = sc.pre_tool_use(spawn(path, prompt=BUILD + "\nOpus because: the retry design is open."))
+    assert kept is None
+    moved = sc.pre_tool_use(spawn(path))
+    assert moved is not None and "permissionDecision" not in moved["hookSpecificOutput"]
+    assert moved["hookSpecificOutput"]["updatedInput"]["model"] == "sonnet"
+
+
 def run_hook(stdin: str, **env: str) -> subprocess.CompletedProcess[str]:
     return subprocess.run([sys.executable, str(HOOKS / "subagent_contract.py")], input=stdin,
                           capture_output=True, text=True, env={**os.environ, **env})
@@ -132,6 +194,13 @@ def test_subprocess_subagent_start_prints_contract() -> None:
 def test_subprocess_bash_pre_tool_use_prints_nothing() -> None:
     payload = json.dumps({"hook_event_name": "PreToolUse", "tool_name": "Bash", "tool_input": {}})
     assert run_hook(payload).stdout == ""
+
+
+def test_subprocess_fable_spawn_prints_a_deny(tmp_path: Path) -> None:
+    payload = {"hook_event_name": "PreToolUse", **spawn(prompted(tmp_path, "build it"), model="fable")}
+    proc = run_hook(json.dumps(payload), DEVRL_DB=str(tmp_path / "none.db"))
+    spec = json.loads(proc.stdout)["hookSpecificOutput"]
+    assert spec["permissionDecision"] == "deny"
 
 
 def test_subprocess_bad_json_is_silent() -> None:

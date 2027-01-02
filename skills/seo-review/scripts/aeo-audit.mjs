@@ -145,7 +145,7 @@ const issues = {
   'sitemap URL not 200': pages.filter(p => inSitemap.has(p.url) && p.status !== 200).map(p => `${path(p.url)} ${p.status}${p.location ? ` -> ${p.location}` : ''}`),
   'noindex on a sampled page': live.filter(p => p.noindex).map(p => path(p.url)),
   'canonical missing': live.filter(p => !p.canonical).map(p => path(p.url)),
-  'canonical is another URL': live.filter(p => p.canonical && p.canonical !== p.url).map(p => `${path(p.url)} -> ${p.canonical}`),
+  'canonical is another URL': live.filter(p => p.canonical && p.canonical !== new URL(p.url).href).map(p => `${path(p.url)} -> ${p.canonical}`),
   'title missing': live.filter(p => !p.title).map(p => path(p.url)),
   'description missing': live.filter(p => !p.description).map(p => path(p.url)),
   'og:image missing': live.filter(p => !p.ogImage).map(p => path(p.url)),

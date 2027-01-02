@@ -382,7 +382,7 @@ the SQLite and DAG backbone as future work, a `NEVER use --no-verify` pin that
 contradicts the Git Operations rule allowing it on an explicit ask, and one of two
 same-day entries that disagreed on whether 3 or 8 mattpocock skills were vendored.
 Eight more were unpinned rather than forgotten, so they stay recallable: the two
-largest were `bitfall` at 371 and `fifty` at 604, project state that MEMORY.md already
+largest were `bitfall` at 371 and `suiren` at 604, project state that MEMORY.md already
 points at through a file that is the source of truth and does not rot in place. The
 pinned pool is 11 entries and fits under the budget, so nothing is silently dropped;
 the injection is 13 entries and 1,651 tokens here, and the total is 16,375. Rule for a

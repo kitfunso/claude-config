@@ -6,6 +6,7 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const { runHook, isDeny } = require('./helpers');
+const { targets } = require('../lib/git-work-backup');
 
 const HOOK = path.join(__dirname, '..', 'pre-bash-guard.js');
 
@@ -123,4 +124,76 @@ test('saves older than 30 days are removed', (t) => {
   run('git checkout -- .');
   assert.ok(!fs.existsSync(old));
   assert.strictEqual(patches().length, 1);
+});
+
+// Each form: what makes the work, then the command. The work is one line, "unsaved <n>", in ROADMAP.md of the repo or of the folder `at`.
+const conflict = (g, r) => {
+  g('checkout', '-qb', 'side');
+  fs.writeFileSync(`${r}/ROADMAP.md`, 'side\n');
+  g('commit', '-qam', 'side');
+  g('checkout', '-q', 'main');
+  fs.writeFileSync(`${r}/ROADMAP.md`, 'main\n');
+  g('commit', '-qam', 'main');
+};
+const tryGit = (g, ...args) => { try { g(...args); } catch { /* a conflict ends with an error */ } };
+const FORMS = [
+  { command: 'git reset --merge', before: (g, r, work) => { work(r); g('add', '.'); } },
+  { command: 'git rm -f ROADMAP.md', before: (g, r, work) => work(r) },
+  { command: 'git checkout-index -f -a', before: (g, r, work) => work(r) },
+  { command: 'git read-tree -u --reset HEAD', before: (g, r, work) => work(r) },
+  { command: 'git checkout -f -b other', before: (g, r, work) => work(r) },
+  { command: 'git switch -qf main', before: (g, r, work) => work(r) },
+  { command: 'git worktree remove --force ../wt', at: '../wt', before: (g, r, work) => { g('worktree', 'add', '-q', '../wt'); work(`${r}/../wt`); } },
+  { command: 'git stash drop', before: (g, r, work) => { work(r); g('stash', '-u'); } },
+  { command: 'git stash drop 1', before: (g, r, work) => { work(r); g('stash', '-u'); fs.appendFileSync(`${r}/ROADMAP.md`, 'x\n'); g('stash'); } },
+  { command: 'git stash clear', before: (g, r, work) => { work(r); g('stash', '-u'); fs.appendFileSync(`${r}/ROADMAP.md`, 'x\n'); g('stash'); } },
+  { command: 'git merge --abort', before: (g, r, work) => { conflict(g, r); tryGit(g, 'merge', '-q', 'side'); work(r); } },
+  { command: 'git rebase --abort', before: (g, r, work) => { conflict(g, r); tryGit(g, 'rebase', '-q', 'side'); work(r); } },
+  { command: 'git submodule update --force', at: 'sub', before: (g, r, work) => {
+    fs.cpSync(r, `${r}/../lib`, { recursive: true });
+    g('-c', 'protocol.file.allow=always', 'submodule', '--quiet', 'add', `${r}/../lib`, 'sub');
+    g('commit', '-qm', 'sub');
+    work(`${r}/sub`);
+  } },
+];
+
+for (const [n, { command, before, at = '.' }] of FORMS.entries()) {
+  test(`${command}: the work is in a save before the command takes it away`, (t) => {
+    const { repo, git, run, patches } = setup(t);
+    const line = `unsaved ${n}`;
+    before(git, repo, (dir) => fs.appendFileSync(`${dir}/ROADMAP.md`, `${line}\n`));
+    const said = run(command);
+    assert.ok(patches().some((p) => new RegExp(`^[+ ]+${line}$`, 'm').test(fs.readFileSync(p, 'utf8'))), `no save; the hook said ${JSON.stringify(said)}`);
+    execFileSync('git', command.split(' ').slice(1), { cwd: repo, stdio: 'ignore' });
+    const file = path.join(repo, at, 'ROADMAP.md');
+    assert.ok(!fs.existsSync(file) || !fs.readFileSync(file, 'utf8').includes(line), 'the form takes nothing away');
+    if (command.startsWith('git stash')) {
+      // Two stashes can hold the same file, and then the patch does not apply twice; git still has the stash itself.
+      if (command.endsWith('clear')) {
+        const all = [...fs.readFileSync(patches()[0], 'utf8').matchAll(/git stash store (\w+)/g)].map((m) => m[1]);
+        git('stash', 'apply', all.find((id) => git('show', `${id}:ROADMAP.md`).includes(line)));
+      } else git('apply', '--include=ROADMAP.md', patches()[0]);
+      assert.match(fs.readFileSync(file, 'utf8'), new RegExp(line));
+    }
+  });
+}
+
+test('for all: each form is seen behind each wrapper, and a harmless command behind none', () => {
+  let seed = 7;
+  const pick = (list) => list[(seed = (seed * 48271) % 2147483647) % list.length];
+  const forms = [...FORMS.map((f) => f.command), 'git reset --keep HEAD~1', 'git switch -C main', 'git checkout -- .', 'git restore .', 'git clean -fd'];
+  const harmless = ['git status', 'git stash', 'git stash list', 'git log --oneline', 'git worktree remove ../wt', 'git rm a.txt', 'git merge main',
+    'git checkout -b next', 'git switch main', 'git submodule update'];
+  const wraps = [(c) => c, (c) => `env A=1 ${c}`, (c) => `A=1 command ${c}`, (c) => `timeout -k 5 20 ${c}`, (c) => `nohup nice -n 5 ${c}`,
+    (c) => `bash -c "${c}"`, (c) => `timeout 20 bash -lc '${c}'`, (c) => `sh -c "cd . && ${c}"`, (c) => `echo a.txt | xargs -n 1 ${c}`,
+    (c) => `{ ${c}; }`, (c) => `if ${c}; then echo ok; fi`, (c) => `x=\`${c}\``, (c) => `(${c})`, (c) => c.replace(/^git/, 'git.exe'),
+    (c) => c.replace(/^git/, '/usr/bin/git --no-pager'), (c) => c.replace(/^git/, 'git -c core.x=1')];
+  const around = [(c) => c, (c) => `echo start; ${c}`, (c) => `git fetch && ${c} || true`, (c) => `npm test\n${c}\necho end`];
+  const wrong = new Set();
+  for (let i = 0; i < 4000; i++) {
+    const drops = pick([true, true, false]);
+    const command = pick(around)(pick(wraps)(pick(drops ? forms : harmless)));
+    if (targets(command, 'C:/x').length > 0 !== drops) wrong.add(command);
+  }
+  assert.deepStrictEqual([...wrong], []);
 });

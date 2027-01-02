@@ -11,7 +11,7 @@ For projects building on Claude API, OpenAI, LangChain, agent frameworks, MCP se
 
 ### DISCOVER
 - `/benchmark-models` if model choice is open — never guess by default
-- Check existing skills, MCP servers, agent libraries via `mcp__2chain__discover_tools`
+- Check existing skills, MCP servers, agent libraries via `/search-first`
 - Codex lanes use the per-box pin (`model =` in `~/.codex/config.toml`, or `CODEX_REVIEW_MODEL`); `codex-review-pinned.sh` voids a review from any other model, and a review whose output carries no model line
 
 ### SCAFFOLD
@@ -69,10 +69,6 @@ For projects building on Claude API, OpenAI, LangChain, agent frameworks, MCP se
 - Sub-agents for extraction MANDATORY (per `feedback_synth_use_subagents_for_extraction`)
 - Never refuse with "API auth blocked"
 - Never tell user to "sleep" / "wait"
-
-**2chain**:
-- Prefer `mcp__2chain__discover_tools` + `mcp__2chain__call_tool` over manual searches
-- Each call generates registry usage signal
 
 ## Tools
 

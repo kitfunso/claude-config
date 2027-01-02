@@ -7,9 +7,9 @@
       {
         "matcher": "Bash",
         "hooks": [
-          { "type": "command", "if": "Bash(git *)", "command": "command -v node >/dev/null 2>&1 || exit 0; node \"${CLAUDE_PLUGIN_ROOT}/bin/hook.mjs\"", "timeout": 30 },
-          { "type": "command", "if": "Bash(gh *)", "command": "command -v node >/dev/null 2>&1 || exit 0; node \"${CLAUDE_PLUGIN_ROOT}/bin/hook.mjs\"", "timeout": 30 },
-          { "type": "command", "if": "Bash(npm *)", "command": "command -v node >/dev/null 2>&1 || exit 0; node \"${CLAUDE_PLUGIN_ROOT}/bin/hook.mjs\"", "timeout": 30 }
+          { "type": "command", "if": "Bash(git *)", "command": "node", "args": ["${CLAUDE_PLUGIN_ROOT}/bin/hook.mjs"], "timeout": 30 },
+          { "type": "command", "if": "Bash(gh *)", "command": "node", "args": ["${CLAUDE_PLUGIN_ROOT}/bin/hook.mjs"], "timeout": 30 },
+          { "type": "command", "if": "Bash(npm *)", "command": "node", "args": ["${CLAUDE_PLUGIN_ROOT}/bin/hook.mjs"], "timeout": 30 }
         ]
       }
     ],

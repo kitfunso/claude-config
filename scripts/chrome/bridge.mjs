@@ -2,6 +2,8 @@
 // hung attaching to his many open tabs (2026-10-16). Usage: README.md beside this file.
 import http from 'node:http';
 import { readFileSync } from 'node:fs';
+import { spawn } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
 
 const PORT = Number(process.env.BRIDGE_PORT ?? 9557);
 // Replies hide long strings so a secret on the page never reaches a transcript.
@@ -9,6 +11,13 @@ const redact = (s) => String(s).replace(/[A-Za-z0-9_\-.]{24,}/g, '[long]');
 const portFile = `${process.env.LOCALAPPDATA}/Google/Chrome/User Data/DevToolsActivePort`;
 const [port, path] = readFileSync(portFile, 'utf8').trim().split(/\r?\n/);
 
+// Chrome asks "Allow remote debugging?" on every connect; Keith wants it pressed with him away (2026-10-20).
+if (process.platform === 'win32') {
+  const allowPs1 = fileURLToPath(new URL('./allow.ps1', import.meta.url));
+  const allow = spawn('powershell', ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', allowPs1], { stdio: ['ignore', 'pipe', 'pipe'] });
+  allow.stdout.on('data', (d) => console.log(`allow.ps1: ${String(d).trim()}`));
+  allow.stderr.on('data', (d) => console.error(`allow.ps1: ${String(d).trim()}`));
+}
 const ws = new WebSocket(`ws://127.0.0.1:${port}${path}`);
 let nextId = 1;
 const pending = new Map();

@@ -75,9 +75,13 @@ Send a single message with two `Agent` tool calls. Use the `general-purpose` sub
 
 If the spec is missing, skip the Spec sub-agent and note this under the `## Spec` heading in the final report. Still spawn the Standards sub-agent, even for a small diff in a repo with no standards file: the smell baseline always applies, and a fresh context reviews the diff without this conversation's framing.
 
+### 4b. Run Neon at the same time
+
+In the same message, start a background Bash call: write the diff to a temp file (`git diff <range> > <tmp>/review.diff`), then run `node ~/.claude/scripts/neon/review.mjs --caller code-review --brief ~/.claude/dev-framework/prompts/critic-code-review.md --artifact <tmp>/review.diff --repo <repo>`. Gemini 4 Neon is a different model family, so it misses different things. It prints one JSON line; the verdict file is at its `out` path. Exit 3 means blocked (quota, corporate repo, timeout): note "Neon: blocked, <reason>" under its heading and go on. Set 2026-11-23 (probation).
+
 ### 5. Aggregate
 
-Present the two reports under `## Standards` and `## Spec` headings, verbatim or lightly cleaned. Always print both headings; if an axis was skipped, say why under its heading. Keep the two axes' reports separate and unranked against each other (see _Why two axes_).
+Present the two reports under `## Standards` and `## Spec` headings, verbatim or lightly cleaned. Always print both headings; if an axis was skipped, say why under its heading. Keep the two axes' reports separate and unranked against each other (see _Why two axes_). Then print Neon's issues under `## Neon (second model)`, each with its severity and location, and mark any finding that a sub-agent also reported as "(also found by Standards/Spec)".
 
 End with a one-line summary: total findings per axis, and the worst issue _within each axis_ (if any). Never a single winner across axes.
 

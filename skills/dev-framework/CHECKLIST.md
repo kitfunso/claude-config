@@ -9,7 +9,6 @@ One-page reference. Read top to bottom on every non-trivial project. Stage defin
 - [ ] Success criteria
 - [ ] `/office-hours` if scope ambiguous
 - [ ] `/search-first` for existing solutions
-- [ ] `mcp__2chain__discover_tools` for tools/libs
 - [ ] `hippo context --auto`
 
 ## 2. SCAFFOLD
@@ -26,6 +25,7 @@ One-page reference. Read top to bottom on every non-trivial project. Stage defin
 - [ ] `/plan-eng-review` ran
 - [ ] `/plan-design-review` ran (UI)
 - [ ] `/codex` consult on plan
+- [ ] Neon review on plan (`review.mjs --caller outside-voice`; exit 3 is N/A with the reason)
 - [ ] Revisions consolidated and applied
 - [ ] `hippo remember` plan decisions
 
@@ -46,6 +46,7 @@ One-page reference. Read top to bottom on every non-trivial project. Stage defin
 - [ ] `/self-review` (FIRST)
 - [ ] `/review`
 - [ ] `/codex` review on diff
+- [ ] Neon verdict from `/self-review` read and each high or crit issue fixed or answered
 - [ ] `/cso` (if sensitive: REQUIRED)
 - [ ] `/design-review` (if UI: REQUIRED)
 - [ ] `/standards-check`

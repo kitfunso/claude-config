@@ -14,7 +14,7 @@ and it could be 50, rewrite it. Stop climbing at the first rung that holds:
    file; if the existing code cannot fit, say why in chat before writing a parallel
    version. Backstop: `scripts/hooks/reuse_guard.py`. Set 2026-10-07 (probation).
 3. Standard library, native platform feature, or an installed dependency? Use it,
-   unless the project's CLAUDE.md bans it. `bitfall` and `fifty` both open with a
+   unless the project's CLAUDE.md bans it. `bitfall` and `suiren` both open with a
    CRITICAL handwritten-only allowlist; there this rung inverts, write it yourself.
 4. Can it be one line? Then one line.
 5. Only then, the smallest code that works.
@@ -26,7 +26,8 @@ before you shorten it. The smallest change in the wrong place is a second bug.
 
 **Touch only what you must. Clean up only your own mess.** Don't improve adjacent
 code, comments or formatting; don't refactor what isn't broken; match existing style.
-Mention unrelated dead code, don't delete it. Remove imports, variables and functions
+Mention unrelated dead code, don't delete it. A second bug that keeps the task from being done
+(a second red test, the same bug at another site) is not adjacent code: fix it. Remove imports, variables and functions
 that YOUR change made unused. Every changed line should trace to the user's request.
 
 ## 3. Goal-Driven Execution

@@ -37,3 +37,19 @@ test('hippo prompt context runs once, through the cached wrapper', { skip }, () 
   const raw = prompt.filter((h) => /\bhippo\s+context\b/.test(h.command || '')).map((h) => h.command);
   assert.deepStrictEqual(raw, [], 'delete it: hippo_context_cached.py already serves the pinned rules and recall');
 });
+
+const GUARDS = [
+  ['git_guard.py', 'Bash'],
+  ['git_guard.py', 'PowerShell'],
+  ['plan_gate.py', 'ExitPlanMode'],
+  ['reuse_guard.py', 'Edit'],
+  ['reuse_guard.py', 'Write'],
+];
+
+test('the git, plan and reuse guards run on their tools on this box', { skip }, () => {
+  const groups = JSON.parse(fs.readFileSync(SETTINGS, 'utf8')).hooks?.PreToolUse || [];
+  const missing = GUARDS.filter(([script, tool]) => !groups.some((group) =>
+    new RegExp(`^(?:${group.matcher || '.*'})$`).test(tool)
+    && (group.hooks || []).some((h) => [h.command, ...(h.args || [])].join(' ').includes(script))));
+  assert.deepStrictEqual(missing, [], 'wire each guard on PreToolUse for its tools; docs/hooks.md lists them as both boxes');
+});

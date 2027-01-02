@@ -290,6 +290,15 @@ class TestTranscript:
         path = transcript(tmp_path, [human("one"), said("a"), human("two"), notification("three")])
         assert hook.last_prompt(path) == "two"
 
+    def test_last_prompt_sees_a_human_message_typed_mid_turn(self, tmp_path: Path) -> None:
+        def queued(text: str, kind: str) -> dict:
+            return {"type": "attachment", "isSidechain": False,
+                    "attachment": {"type": "queued_command", "prompt": text, "origin": {"kind": kind}}}
+        path = transcript(tmp_path, [human("one"), called("Read"), queued("two", "human"), queued("peer", "peer"),
+                                     queued("done", "task-notification")])
+        assert hook.last_prompt(path) == "two"
+        assert hook.load_turn(path).prompt == "one"
+
 
 class TestLog:
     def test_the_record_has_the_agreed_shape_and_no_reply_text(self, tmp_path: Path) -> None:

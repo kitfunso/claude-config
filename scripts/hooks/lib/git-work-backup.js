@@ -18,10 +18,20 @@ const DIFF = ['diff', '--binary', '--no-ext-diff', '--no-textconv', '--no-color'
 // Wider than the episode guard: a save costs nothing, so `git checkout <file>` counts too.
 function canDrop([sub, ...args]) {
   const has = (...flags) => args.some((a) => flags.includes(a));
-  if (!sub || sub === 'stash') return false;
-  if (sub === 'checkout') return !has('-b', '-B', '--orphan');
-  if (sub === 'switch') return has('-f', '--force', '--discard-changes');
-  return dropsWork(['git', sub, ...args]);
+  const forced = args.some((a) => a === '--force' || /^-[a-zA-Z]*f/.test(a));
+  switch (sub) {
+    case undefined: return false;
+    case 'stash': return ['drop', 'clear'].includes(args[0]);
+    case 'checkout': return forced || !has('-b', '-B', '--orphan');
+    case 'switch': return forced || has('--discard-changes', '-C', '--force-create');
+    case 'reset': return has('--hard', '--merge', '--keep');
+    case 'worktree': return args[0] === 'remove' && forced;
+    case 'rm': case 'checkout-index': return forced;
+    case 'submodule': return forced && has('update', 'deinit');
+    case 'read-tree': return has('-u', '--reset');
+    case 'merge': case 'rebase': case 'cherry-pick': case 'revert': case 'am': return has('--abort', '--skip');
+    default: return dropsWork(['git', sub, ...args]);
+  }
 }
 
 // toolCalls knows no variables, subshells or loop bodies, so rewrite those into what it reads.
@@ -37,17 +47,38 @@ function flatten(command) {
     .replace(/[()]|\b(?:do|then|else)\s/g, '\n');
 }
 
-function targets(command, cwd) {
-  const found = new Map();
-  for (const call of toolCalls(flatten(command), os.homedir())) {
-    if (call.tool !== 'git' || !canDrop(call.args)) continue;
-    const dir = path.resolve(cwd, call.cwd || '.');
-    found.set(dir, found.get(dir) || call.args[0] === 'clean');
-  }
-  return [...found].map(([dir, untracked]) => ({ dir, untracked }));
+const BEFORE_GIT = /(^|[\n;&|])[ \t]*(?:\w+=\S*[ \t]+)*(?:env|command|exec|builtin|nohup|nice|time|timeout|stdbuf|sudo|xargs|if|elif|while|until|!|\{)(?=[ \t])[^\n;&|]*?[ \t](?=(?:[^\s"']*[\\/])?git(?:\.exe)?[ \t])/g;
+const SHELL_TEXT = /\b(?:ba|da|z)?sh(?:\.exe)?["']?[ \t]+(?:-[\w-]+[ \t]+)*-\w*c[ \t]+("(?:\\[^]|[^"\\])*"|'[^']*')/g;
+
+// Every reading of the command counts, the plain one always, so a new reading can only add a save.
+function readings(text) {
+  const inner = [...text.matchAll(SHELL_TEXT)].flatMap((m) => {
+    const body = m[1].slice(1, -1);
+    // The text before it stays, because a `cd` there moves this shell too.
+    return readings(`${text.slice(0, m.index)}\n${flatten(m[1][0] === '"' ? body.replace(/\\(["\\$`])/g, '$1') : body)}`);
+  });
+  return [text, text.replace(/`/g, '\n').replace(BEFORE_GIT, '$1'), ...inner];
 }
 
-function unsavedPatch(dir, untracked) {
+function targets(command, cwd) {
+  const found = new Map();
+  for (const call of readings(flatten(command)).flatMap((text) => toolCalls(text, os.homedir()))) {
+    const args = call.args.slice(call.args.findIndex((a) => !a.startsWith('-')));
+    if (call.tool !== 'git' || !canDrop(args)) continue;
+    const [sub, verb, ...rest] = args;
+    let dir = path.resolve(cwd, call.cwd || '.');
+    if (sub === 'worktree') dir = path.resolve(dir, rest.find((a) => !a.startsWith('-')) || '.');
+    const stash = sub === 'stash' && (verb === 'clear' ? 'all' : rest.find((a) => !a.startsWith('-')) || '0');
+    const key = `${dir}\n${stash}`;
+    const old = found.get(key) || {};
+    found.set(key, {
+      dir, stash, untracked: old.untracked || ['clean', 'worktree'].includes(sub), submodules: old.submodules || sub === 'submodule',
+    });
+  }
+  return [...found.values()];
+}
+
+function unsavedPatch({ dir, untracked, stash, submodules }) {
   const git = (args, env) => execFileSync('git', ['-C', dir, ...args], {
     env: { ...process.env, GIT_OPTIONAL_LOCKS: '0', ...env },
     maxBuffer: MAX_BYTES,
@@ -55,7 +86,14 @@ function unsavedPatch(dir, untracked) {
     timeout: Math.max(1, Math.ceil(LIMIT_MS - process.uptime() * 1000)),
     windowsHide: true,
   });
-  if (!untracked) return git([...DIFF, 'HEAD']);
+  if (stash) {
+    const one = ['-1', /^\d+$/.test(stash) ? `stash@{${stash}}` : stash];
+    const kept = String(git(['log', '-g', '--format=%H %P', ...(stash === 'all' ? ['refs/stash'] : one), '--'])).trim();
+    // The third parent holds the untracked files. A stash is a merge, so it is compared with its first parent only.
+    const commits = kept.split('\n').flatMap((line) => line.split(' ').filter((_, i) => i === 0 || i === 3));
+    return kept ? git(['show', ...DIFF.slice(1), '--first-parent', '-m', '--format=%nThe whole stash comes back with: git stash store %H%n%s', ...commits, '--']) : Buffer.alloc(0);
+  }
+  if (!untracked) return git([...DIFF, ...(submodules ? ['--submodule=diff'] : []), 'HEAD']);
   const index = path.join(os.tmpdir(), `git-work-backup-${process.pid}.index`);
   try {
     fs.copyFileSync(path.resolve(dir, String(git(['rev-parse', '--git-path', 'index'])).trim()), index);
@@ -82,12 +120,13 @@ function writePatch(dir, patch) {
 
 /** @returns {{ notice?: string, denial?: string }} */
 function backUpUnsavedWork(command, cwd) {
-  if (!/\bgit\b[^]*\b(checkout|restore|reset|clean|switch)\b/.test(command)) return {};
+  if (!/\bgit\b[^]*\b(checkout|restore|reset|clean|switch|worktree|rm|stash|merge|rebase|cherry-pick|revert|am|read-tree|submodule)\b/.test(command)) return {};
   const notices = [];
-  for (const { dir, untracked } of targets(command, cwd || process.cwd())) {
+  for (const target of targets(command, cwd || process.cwd())) {
+    const { dir } = target;
     if (!fs.existsSync(dir)) continue;
     try {
-      const patch = unsavedPatch(dir, untracked);
+      const patch = unsavedPatch(target);
       if (!patch.length) continue;
       const count = (patch.toString('latin1').match(/^diff --git /gm) || []).length;
       notices.push(`Unsaved work in ${count} file(s) of ${dir.replace(/\\/g, '/')} was saved to ${writePatch(dir, patch)} before this command. `

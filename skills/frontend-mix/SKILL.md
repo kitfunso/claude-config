@@ -69,7 +69,7 @@ Done when: every variant has a review.md verdict with zero open hard rejections,
 
 - Re-roll with kept slots locked: `roll.py --design DESIGN.md --lock hero=...`.
 - Record: `roll.py --approve <out> v3` writes the winner to `history.json`; add a Decisions Log line to `DESIGN.md` naming the hero and why.
-- Port on request: `/design-html` for a Pretext-native page, `/frontend-build` for React (its Stage 1 is done). `ui_base` decides shadcn on Base UI vs Astryx; ThreeUI and Canvas UI become dependencies here, not before.
+- Port on request: `/design-html` for a Pretext-native page, `/frontend-build` for React (its Stage 1 is done). `ui_base` decides shadcn on Base UI vs Astryx; ThreeUI and Canvas UI become dependencies here, not before. The port carries the winner's motion: before calling it done, screenshot the first screen of the mockup and of the built page 5 times, 0.7 s apart; if the mockup's frames change and the page's do not, the port is not done (hippo /teams, 21 Dec: shipped still, the owner found it).
 - Run the full `/design-review` on the served result and fix what it finds.
 
 ## Video mode

@@ -3,6 +3,7 @@
 Usage:
   python critic_replay.py mine --critic critic-plan-eng
   python critic_replay.py run CASE_ID [CASE_ID ...] --arm NAME --prompt FILE --model opus [--effort high] [--parallel 6]
+      [--runner claude|agy|codex]   (agy = Gemini through Antigravity, codex = Codex; --model defaults per runner)
 Cases come from the critic's own sub-agent transcript, so each holds the brief and every file version it saw then.
 Case data stays in C:/critic-replays (outside the home folder and every git repo): it holds private repo code.
 """
@@ -13,15 +14,23 @@ import contextlib
 import glob
 import json
 import os
+import posixpath
 import re
 import shutil
 import sqlite3
 import subprocess
 import sys
+import tempfile
+import threading
 import time
-from collections.abc import Iterator
+import uuid
+from collections.abc import Callable, Iterator
 from concurrent.futures import ThreadPoolExecutor
+from functools import cache
 from pathlib import Path
+
+import jsonl
+from replay import kill_tree
 
 ROOT = Path("C:/critic-replays")
 DB = Path.home() / ".claude" / "dev-framework" / "episodes.db"
@@ -30,6 +39,8 @@ JSON_BLOCK = re.compile(r"```json\s*(\{.*?\})\s*```", re.DOTALL)
 DRIVE = re.compile(r"\b([A-Za-z]):[\\/]")
 TRAJ = re.compile(r"trajectories[\\/]+(01[0-9A-Z]{24})")
 PARALLEL = 6  # one headless review with its helpers holds about 0.6 GB (16 Dec)
+CODEX_SLOTS = threading.Semaphore(3)  # one login takes 3 Codex reviews at once
+LOG_LOCK = threading.Lock()
 # A replay gets the original's read-only shell output; test runs and its own writes would hand it the original's answers.
 READ_CMD = re.compile(r"\bgit\b[^|;&\n]*?\s(diff|show|log|status|ls-files|grep|blame|merge-base|rev-parse|rev-list|branch"
                       r"|cat-file)\b|changed_unit_comments|review_ledger\.py\s+status|codex-review-pinned\.sh"
@@ -41,6 +52,24 @@ WRITE_CMD = re.compile(r"vitest|jest|pytest|npm\s+(run\s+)?(test|build|typecheck
 # 4 judges read live repos (16 Dec).
 HEADLESS = ["--restricted", "--strict-mcp-config", "--permission-mode", "dontAsk", "--output-format", "json",
             "--disallowedTools", "WebSearch", "WebFetch", "Skill", "Agent", "Bash", "PowerShell", "Write", "Edit"]
+# Helium runs at high: xhigh was no better on reviews at 1.8x the time (arm H3, 21 Dec; Keith chose high).
+DEFAULT_MODEL = {"claude": "opus", "agy": "gemini-helium-high", "codex": "gpt-6.3-astra"}
+AGY = os.environ.get("NEON_AGY") or str(Path.home() / "AppData" / "Local" / "agy" / "bin" / "agy.exe")
+# The npm `codex` shim runs hippo's wrapper (recall and consolidation), so a replay calls the real binary.
+CODEX = (Path.home() / "AppData" / "Roaming" / "npm" / "node_modules" / "@openai" / "codex" / "node_modules" / "@openai"
+         / "codex-win32-x64" / "vendor" / "x86_64-pc-windows-msvc" / "bin" / "codex.exe")
+CODEX_AUTH = Path.home() / ".codex" / "auth.json"
+# Only keys a replay needs: an MCP server hangs codex on Windows, and `unelevated` is what lets read-only run a command.
+CODEX_CONFIG = ('model = "{model}"\nmodel_reasoning_effort = "{effort}"\nservice_tier = "fast"\napproval_policy = "never"\n'
+                '\n[windows]\nsandbox = "unelevated"\n')
+MODEL_KEYS = {"GEMINI_API_KEY", "GOOGLE_API_KEY", "OPENAI_API_KEY"}  # a login runs both, so a key must not start API billing
+MAX_PROMPT = 30_000  # agy takes the prompt on its command line, which Windows caps near 32k
+# agy and codex can read the whole disk, so their roots sit in a fresh folder away from labels, results and run logs.
+SANDBOX = Path("C:/critic-sandbox")
+AGY_LABEL = re.compile(r'Propagating selected model override to backend: label="([^"]+)"')
+OUTSIDE = re.compile(r"[A-Za-z]:[\\/][^\s\"'<>|*?,;]*|(?<![\w.])\.\.(?:[\\/]|(?![\w.]))|(?i:\$env:|\$HOME)|%[A-Za-z]+%|~[\\/]"
+                     r"|(?<![\w.:])/[a-z]/[\w.]|(?<=[\s\"'])\\[\w.-]+\\")  # also git-bash /c/.. and \rooted paths
+AGY_NOTE = "\n\nYou have no shell in this run: use your file tools (read_file, view_file, list_dir, grep_search) only."
 SHELL_NOTE = ("\n\nShell commands cannot run here. {root}/_shell/ holds the output of the read-only commands run on this "
               "tree at the time, one file each, with the command on line 1.")
 
@@ -65,7 +94,7 @@ def _verdict(text: str) -> dict | None:
 def parse_transcript(path: Path, critic: str) -> dict | None:
     """One critic run: brief, file snapshots, verdict and cost. None if it is another agent or has no verdict."""
     try:
-        lines = [json.loads(x) for x in path.read_text(encoding="utf-8", errors="replace").splitlines() if x.strip()]
+        lines = [json.loads(x) for x in jsonl.lines(path.read_text(encoding="utf-8", errors="replace"))]
     except json.JSONDecodeError:  # a killed agent leaves a cut line; its snapshot may miss files, so skip the run
         return None
     first = next((x for x in lines if x.get("type") == "user"), None)
@@ -200,33 +229,178 @@ def _model_id(out: dict) -> str:
     return max(usage, key=lambda k: sum(x for x in usage[k].values() if isinstance(x, (int, float))), default="")
 
 
-def replay_case(case: Path, arm: str, prompt: Path, model: str, effort: str | None) -> dict:
+def _run_claude(brief: str, work: Path, root: Path, model: str, effort: str | None) -> tuple[int, dict]:
+    cmd = ["claude", "-p", "--model", model, *(["--effort", effort] if effort else []), *HEADLESS]
+    p = subprocess.run(cmd, input=brief, capture_output=True, text=True, encoding="utf-8", cwd=root, env=_env(),
+                       timeout=1800, check=False)
+    return p.returncode, _call_json(p.stdout, p.stderr)
+
+
+def _events(text: str) -> list[dict]:
+    out = []
+    for line in jsonl.lines(text):
+        try:
+            e = json.loads(line)
+        except json.JSONDecodeError:
+            continue
+        if isinstance(e, dict):
+            out.append(e)
+    return out
+
+
+def _models(obj: object) -> set[str]:
+    """Every value of a `model` key anywhere in a parsed record."""
+    if isinstance(obj, dict):
+        return {v for k, v in obj.items() if k == "model" and isinstance(v, str)}.union(*map(_models, obj.values()))
+    if isinstance(obj, list):
+        return set().union(*map(_models, obj))
+    return set()
+
+
+def _outside_root(texts: list[str], root: Path, *allow: str) -> list[str]:
+    """Paths, `..` steps and env-var reads in tool calls that leave the frozen root; a replay must see only its copy."""
+    def norm(p: str) -> str:
+        return re.sub(r"[\\/]+", "/", p).rstrip("/").lower()
+    ok = [norm(root.as_posix()), *map(norm, allow), "c:/windows"]  # c:/windows is the shell binary, not a read
+    bad: set[str] = set()
+    for text in texts:
+        for m in OUTSIDE.findall(text):
+            path = posixpath.normpath(norm(m))  # "root/../x" is outside the root
+            if m[1:2] == ":" and any(path == a or path.startswith(a + "/") for a in ok):
+                continue
+            bad.add(m)
+    return sorted(bad)
+
+
+def _vet(out: dict, asked: str, want: set[str], got: set[str], reads: list[str], root: Path, *allow: str) -> dict:
+    """No verdict for a run that read outside its root or ran on another model than asked (agy maps names silently)."""
+    out["model_id"] = ", ".join(sorted(got))
+    outside = _outside_root(reads, root, *allow)
+    if outside:
+        out |= {"result": "", "stderr": f"read outside root: {outside[:5]}", "outside_root": outside}
+    elif not got or got != want:
+        out |= {"result": "", "stderr": f"model mismatch: asked {asked} (expects {sorted(want)}), resolved {sorted(got)}"}
+    return out
+
+
+@cache
+def _agy_models() -> dict[str, str]:
+    """Model id to the label agy shows once it has resolved the id, from `agy models`."""
+    p = subprocess.run([AGY, "models"], capture_output=True, text=True, encoding="utf-8", timeout=120, check=False)
+    return dict(line.split("\t", 1) for line in p.stdout.splitlines() if "\t" in line)
+
+
+def _run_agy(brief: str, work: Path, root: Path, model: str, effort: str | None) -> tuple[int, dict]:
+    """Gemini through agy as review.mjs calls it: a fresh HOME keeps rules and hooks out and the Google login stays."""
+    label = _agy_models().get(model)
+    if not label:
+        return 2, {"result": "", "stderr": f"agy lists no model {model}"}
+    prompt = brief + AGY_NOTE
+    if len(prompt) > MAX_PROMPT:
+        (root / "_brief.md").write_text(prompt, encoding="utf-8")
+        prompt = f"Your task is in {(root / '_brief.md').as_posix()}. Read it with your file tools and follow it."
+    home, log = tempfile.mkdtemp(prefix="agy-home-"), work / "agy.log"
+    cmd = [AGY, "-p", prompt, "--model", model, *(["--effort", effort] if effort else []), "--output-format",
+           "stream-json", "--sandbox", "--mode", "plan", "--print-timeout", "1740s",  # 60 s under the spawn timeout
+           "--log-file", str(log)]
+    env = {**{k: v for k, v in os.environ.items() if k.upper() not in MODEL_KEYS}, "USERPROFILE": home, "HOME": home}
+    try:
+        p = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", cwd=root, env=env, timeout=1800,
+                           check=False)
+    finally:
+        shutil.rmtree(home, ignore_errors=True)
+    events = _events(p.stdout)
+    res = next((e["result"] for e in reversed(events) if e.get("event") == "result"), {})
+    got = set(AGY_LABEL.findall(log.read_text(encoding="utf-8", errors="replace"))) if log.exists() else set()
+    reads = [v for e in events for v in ((e.get("step_update") or {}).get("tool_info") or {}).get("parameters", {}).values()
+             if isinstance(v, str)]
+    out = {"result": res.get("response") or "", "usage": res.get("usage"), "stderr": res.get("error") or p.stderr[-400:]}
+    return p.returncode, _vet(out, model, {label}, got, reads, root, home)
+
+
+def run_tree(cmd: list[str], *, input: str, timeout: float, **kw: object) -> subprocess.CompletedProcess:
+    """subprocess.run that ends the grandchildren too: one that lives on keeps the scratch home open."""
+    with subprocess.Popen(cmd, stdin=subprocess.PIPE, start_new_session=True, **kw) as proc:
+        try:
+            proc.communicate(input, timeout=timeout)
+        except BaseException:
+            kill_tree(proc.pid)
+            proc.kill()
+            raise
+    return subprocess.CompletedProcess(cmd, proc.returncode)
+
+
+def _run_codex(brief: str, work: Path, root: Path, model: str, effort: str | None) -> tuple[int, dict]:
+    """Codex with a scratch CODEX_HOME holding only the login and CODEX_CONFIG; it is deleted after the call."""
+    home = root.parent / "codex-home"  # codex refuses a home under %TEMP%; root's folder is outside the case store
+    home.mkdir(parents=True)
+    last = work / "codex-last.txt"
+    cmd = [str(CODEX), "exec", "--json", "--skip-git-repo-check", "-s", "read-only", "--ignore-rules", "-o", str(last),
+           "-"]
+    env = {**{k: v for k, v in os.environ.items() if k.upper() not in MODEL_KEYS}, "CODEX_HOME": str(home)}
+    try:
+        shutil.copyfile(CODEX_AUTH, home / "auth.json")
+        (home / "config.toml").write_text(CODEX_CONFIG.format(model=model, effort=effort or "high"), encoding="utf-8")
+        # Output goes to files, never a pipe: a pipe that nobody drains stalls codex on Windows.
+        with open(work / "codex.out", "w", encoding="utf-8") as o, open(work / "codex.err", "w", encoding="utf-8") as e:
+            p = run_tree(cmd, input=brief, stdout=o, stderr=e, text=True, encoding="utf-8", cwd=root, env=env,
+                         timeout=1800)
+        got = {m for f in home.glob("sessions/**/rollout-*.jsonl")
+               for rec in _events(f.read_text(encoding="utf-8", errors="replace")) if rec.get("type") == "token_usage_record"
+               for m in _models(rec)}
+    finally:
+        (home / "auth.json").unlink(missing_ok=True)  # a child can hold the folder open: the login goes first
+        shutil.rmtree(home, ignore_errors=True)
+    events = _events((work / "codex.out").read_text(encoding="utf-8", errors="replace"))
+    reads = [e["item"]["command"] for e in events if (e.get("item") or {}).get("type") == "command_execution"]
+    out = {"result": last.read_text(encoding="utf-8") if last.exists() else "",
+           "usage": next((e["usage"] for e in reversed(events) if e.get("type") == "turn.completed"), None),
+           "stderr": (work / "codex.err").read_text(encoding="utf-8", errors="replace")[-400:]}
+    return p.returncode, _vet(out, model, {model}, got, reads, root)
+
+
+RUNNERS: dict[str, Callable[..., tuple[int, dict]]] = {"claude": _run_claude, "agy": _run_agy, "codex": _run_codex}
+
+
+def replay_case(case: Path, arm: str, prompt: Path, model: str, effort: str | None, runner: str = "claude") -> dict:
     meta = json.loads((case / "case.json").read_text(encoding="utf-8"))
     work = ROOT / "runs" / f"{time.strftime('%Y%m%d-%H%M%S')}-{case.name}-{arm}"
-    root = work / "root"
-    _materialise(case, root)
-    # The arm's prompt replaces the critic file the brief tells the critic to read.
-    target = root / "C" / "Users" / "skf_s" / ".claude" / "dev-framework" / "prompts" / f"{meta['critic']}.md"
-    target.parent.mkdir(parents=True, exist_ok=True)
-    shutil.copyfile(prompt, target)
-    brief = _localise(meta["brief"], root) + ("\n\nThese files are frozen copies under " + root.as_posix() +
-                                              ". Read them there; nothing else exists.") + _shell_note(case, root)
-    cmd = ["claude", "-p", "--model", model, *(["--effort", effort] if effort else []), *HEADLESS]
-    env = _env()
-    started = time.monotonic()
+    work.mkdir(parents=True, exist_ok=True)
+    if runner == "claude":
+        box = work
+    else:
+        box = SANDBOX / f"r-{uuid.uuid4().hex[:8]}"  # not mkdtemp: its owner-only ACL locks codex's sandbox user out
+        box.mkdir(parents=True)
+    root = box / "root"
+    if runner == "codex":
+        effort = effort or "high"
     try:
-        p = subprocess.run(cmd, input=brief, capture_output=True, text=True, encoding="utf-8", cwd=root, env=env,
-                           timeout=1800, check=False)
-        code, out = p.returncode, _call_json(p.stdout, p.stderr)
-    except subprocess.TimeoutExpired:  # one hung case must not end the other runs in the pool
-        code, out = "timeout", {}
-    row = {"case": case.name, "arm": arm, "model": model, "model_id": _model_id(out), "effort": effort, "minutes":
+        _materialise(case, root)
+        # The arm's prompt replaces the critic file the brief tells the critic to read.
+        target = root / "C" / "Users" / "skf_s" / ".claude" / "dev-framework" / "prompts" / f"{meta['critic']}.md"
+        target.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(prompt, target)
+        brief = _localise(meta["brief"], root) + ("\n\nThese files are frozen copies under " + root.as_posix() +
+                                                  ". Read them there; nothing else exists.") + _shell_note(case, root)
+        started = time.monotonic()
+        try:
+            with CODEX_SLOTS if runner == "codex" else contextlib.nullcontext():
+                code, out = RUNNERS[runner](brief, work, root, model, effort)
+        except subprocess.TimeoutExpired:  # one hung case must not end the other runs in the pool
+            code, out = "timeout", {}
+    finally:
+        if box != work:
+            shutil.rmtree(_long(box), ignore_errors=True)
+    row = {"case": case.name, "arm": arm, "runner": runner, "model": model,
+           "model_id": _model_id(out) if runner == "claude" else out.get("model_id", ""), "effort": effort, "minutes":
            round((time.monotonic() - started) / 60, 1), "verdict": _verdict(out.get("result", "")),
            "usage": out.get("usage"), "cost_usd": out.get("total_cost_usd"), "exit": code}
+    if out.get("outside_root"):
+        row["outside_root"] = out["outside_root"]
     if not row["verdict"]:  # a usage limit ends a run in seconds; keep its words so the cause is on record
         row["error"] = (out.get("result") or out.get("stderr") or str(code))[-400:]
     (work / "result.json").write_text(json.dumps(row, indent=1), encoding="utf-8")
-    with open(ROOT / "runs.jsonl", "a", encoding="utf-8") as f:
+    with LOG_LOCK, open(ROOT / "runs.jsonl", "a", encoding="utf-8") as f:  # two big writes can cut each other
         f.write(json.dumps(row) + "\n")
     return row
 
@@ -282,7 +456,7 @@ JUDGES = {"critic-code-review": JUDGE_CODE, "critic-codex-review": JUDGE_CODE, "
 
 
 def _runs(case: str) -> list[dict]:
-    rows = [json.loads(x) for x in (ROOT / "runs.jsonl").read_text(encoding="utf-8").splitlines() if x.strip()]
+    rows = [json.loads(x) for x in jsonl.lines((ROOT / "runs.jsonl").read_text(encoding="utf-8"))]
     return [r for r in rows if r["case"] == case and r.get("verdict")]
 
 
@@ -348,8 +522,9 @@ def _score(critic: str, cases: set[str] | None = None) -> dict[str, dict[str, fl
                             ["verdict"], "minutes": 0}
         for arm, r in arms.items():
             mine_ids = [k for k, v in lab["ids"].items() if v["arm"] == arm]
-            groups = {label[k]["group"] for k in mine_ids if k in label and label[k]["label"] == "blocker"}
-            noise = sum(1 for k in mine_ids if k in label and label[k]["label"] != "blocker")
+            # the group counts, not the item's label: the judge can call one problem "blocker" in one list only
+            groups = blocker_groups & {label[k]["group"] for k in mine_ids if k in label}
+            noise = sum(1 for k in mine_ids if k in label and label[k]["group"] not in blocker_groups)
             s = by_arm.setdefault(arm, {"cases": 0, "verdict_right": 0, "blockers_found": 0, "blockers_all": 0,
                                         "noise": 0, "minutes": 0.0, "out_tokens": 0})
             s["cases"] += 1
@@ -408,7 +583,8 @@ def main(argv: list[str] | None = None) -> int:
     r.add_argument("--critic", default="critic-plan-eng")
     r.add_argument("--arm", required=True)
     r.add_argument("--prompt", type=Path, required=True)
-    r.add_argument("--model", default="opus")
+    r.add_argument("--model")
+    r.add_argument("--runner", choices=sorted(RUNNERS), default="claude")
     r.add_argument("--effort")
     r.add_argument("--parallel", type=int, default=PARALLEL)
     j = sub.add_parser("judge")
@@ -436,7 +612,8 @@ def main(argv: list[str] | None = None) -> int:
     with lock():
         if a.cmd == "judge":
             return judge_all(a.critic, a.cases, a.model)
-        return run_arm(a.critic, a.cases, a.arm, a.prompt, a.model, a.effort, a.parallel)
+        return run_arm(a.critic, a.cases, a.arm, a.prompt, a.model or DEFAULT_MODEL[a.runner], a.effort, a.parallel,
+                       a.runner)
 
 
 @contextlib.contextmanager
@@ -474,11 +651,11 @@ def judge_all(critic: str, cases: list[str], model: str) -> int:
 
 
 def run_arm(critic: str, case_ids: list[str], arm: str, prompt: Path, model: str, effort: str | None,
-            parallel: int = PARALLEL) -> int:
+            parallel: int = PARALLEL, runner: str = "claude") -> int:
     done = {c for c in case_ids if any(r["arm"] == arm for r in _runs(c))}  # rerun = resume
     cases = [ROOT / "cases" / critic / c for c in case_ids if c not in done]
     with ThreadPoolExecutor(max_workers=parallel) as pool:
-        rows = list(pool.map(lambda c: replay_case(c, arm, prompt, model, effort), cases))
+        rows = list(pool.map(lambda c: replay_case(c, arm, prompt, model, effort, runner), cases))
     for row in rows:
         v = row["verdict"] or {}
         print(row["case"], row["arm"], v.get("verdict"), len(v.get("must_fix", [])), row["minutes"], "min",

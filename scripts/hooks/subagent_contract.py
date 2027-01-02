@@ -3,6 +3,7 @@
 
 The guard moves an Opus spawn to Sonnet when its brief is a code build with a test
 check; `Opus because: <reason>` in the brief keeps Opus. Measurements: docs/incidents.md, 2026-10-08.
+It denies a Fable spawn unless Keith's latest prompt names fable (CLAUDE.md Model Routing).
 """
 
 from __future__ import annotations
@@ -12,6 +13,8 @@ import os
 import re
 import sys
 from pathlib import Path
+
+from reply_check import last_prompt
 
 sys.path.insert(0, str(Path(__file__).resolve().parent / "lib"))
 try:
@@ -48,6 +51,11 @@ MOVE_NOTICE = (
     "on sonnet (CLAUDE.md, Sub-agents). To keep Opus, add a line `Opus because: <what is still open "
     "in the design>` to the brief."
 )
+FABLE_ASK = re.compile(r"\bfable\b", re.I)
+FABLE_DENY = (
+    "[SPAWN GUARD] This spawn asks for model fable, and Keith's latest prompt does not name fable. "
+    "CLAUDE.md Model Routing allows fable only on his explicit ask. Spawn on opus or sonnet instead."
+)
 
 
 def spawn_check(tool_input: dict) -> str | None:
@@ -66,10 +74,22 @@ def spawn_check(tool_input: dict) -> str | None:
     return None
 
 
+def human_asked_for_fable(payload: dict) -> bool:
+    try:
+        return bool(FABLE_ASK.search(last_prompt(Path(payload["transcript_path"]))))
+    except (KeyError, TypeError, OSError):
+        return False
+
+
 def pre_tool_use(payload: dict) -> dict | None:
     if payload.get("tool_name") != "Agent":
         return None
     tool_input = payload.get("tool_input") or {}
+    if tool_input.get("model") == "fable" and not human_asked_for_fable(payload):
+        record(kind="hook", name=Path(__file__).name, session_id=payload.get("session_id"),
+               cwd=payload.get("cwd"), blocked=True, notes=FABLE_DENY)
+        return {"hookSpecificOutput": {"hookEventName": "PreToolUse", "permissionDecision": "deny",
+                                       "permissionDecisionReason": FABLE_DENY}}
     notice = spawn_check(tool_input)
     if notice is None:
         return None

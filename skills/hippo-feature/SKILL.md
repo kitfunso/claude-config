@@ -40,7 +40,7 @@ If `$ARGUMENTS` names a feature (e.g. `acc-evc`, `vmpfc-value`, `dlpfc-goals`, `
 
 ### 2. PLAN: Outside voice on non-trivial features
 
-Per global CLAUDE.md outside-voice rule: if the feature touches schema, retrieval ranking, or storage (i.e. anything in the PFC priority table), run `/plan-eng-review` on the implementation plan **before** writing code. Skip only for one-line tweaks.
+Per global CLAUDE.md outside-voice rule: if the feature touches schema, retrieval ranking, or storage (i.e. anything in the PFC priority table), run `/plan-eng-review` on the implementation plan **before** writing code. Skip only for one-line tweaks. Run Neon beside it: `node ~/.claude/scripts/neon/review.mjs --caller outside-voice --brief ~/.claude/dev-framework/prompts/critic-plan-eng.md --artifact <plan file> --repo <worktree>`; exit 3 never holds the plan. Set 2026-11-23 (probation).
 
 ### 3. GREEN: Minimum implementation
 

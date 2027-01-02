@@ -45,6 +45,7 @@ Check each item by actually verifying, not assuming. Mark `[x]` PASS or `[ ]` SK
 - [ ] **Output validation** — if the project CLAUDE.md names an output-validation script, run it; mark N/A if the project has none
 - [ ] **Build succeeds** — if frontend changes, does `next build` / `npm run build` pass?
 - [ ] **Tested manually** — did we actually run the code and verify it works, or just write it?
+- [ ] **Second-model review** — run `node ~/.claude/scripts/neon/review.mjs --caller ship-check --brief ~/.claude/dev-framework/prompts/critic-ship-readiness.md --artifact <git diff BASE...HEAD file> --context <file> ... --repo <repo>`, with one `--context` for each evidence file behind the other items (test output, CI or lander run, verify evidence). With the diff alone Neon fails the check for "no evidence" (PR 1524: fail 50). If it exits 2 with `agy denied: ReadFile <path>`, copy that file into a git-ignored folder in the repo and pass the copy. Report its verdict and each high or crit issue with what was done about it. Exit 3 (quota, corporate repo) is N/A with the reason. Set 2026-11-23 (probation)
 - [ ] **No unrelated changes** — diff is clean, no accidental files or side-effect edits
 - [ ] **Commit messages are clear** — do the commits tell the story of what happened?
 - [ ] **Decision recorded** — if this branch chose among real alternatives, abandoned a design on evidence, or set a cross-component convention, a `docs/decisions/` record is in the diff (invoke `/record-decision`); mark N/A with "no decision record needed" if the worthiness test fails

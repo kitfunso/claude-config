@@ -19,6 +19,7 @@ from dataclasses import asdict, dataclass
 from pathlib import Path
 
 import runner
+import text_mutants
 
 CMP = {ast.Lt: ast.LtE, ast.LtE: ast.Lt, ast.Gt: ast.GtE, ast.GtE: ast.Gt, ast.Eq: ast.NotEq,
        ast.NotEq: ast.Eq, ast.Is: ast.IsNot, ast.IsNot: ast.Is, ast.In: ast.NotIn, ast.NotIn: ast.In}
@@ -74,23 +75,29 @@ def _variants(node: ast.AST):
         yield node.test, f"(not ({ast.unparse(node.test)}))", "cond -> not cond"
 
 
-def mutants_for(repo: Path, rel: str, lines: set[int]) -> list[Mutant]:
+def mutants_for(repo: Path, rel: str, lines: set[int], kind: str = "all") -> list[Mutant]:
     src = (repo / rel).read_bytes()
     starts = [0]
     for chunk in src.splitlines(keepends=True):
         starts.append(starts[-1] + len(chunk))
+    tree = ast.parse(src)
+    found = []
+    if kind in ("all", "py"):
+        for node in ast.walk(tree):
+            for span, new, desc in _variants(node):
+                if span.lineno in lines:
+                    a = starts[span.lineno - 1] + span.col_offset
+                    found.append((span.lineno, a, starts[span.end_lineno - 1] + span.end_col_offset, new, desc, ""))
+    if kind in ("all", "text"):
+        # "t" keeps text ids apart from operator ids, so a text-only pass can join an operator pass
+        found += [(*v, "t") for v in text_mutants.text_variants(src, tree, starts, lines)]
     out: list[Mutant] = []
-    for node in ast.walk(ast.parse(src)):
-        for span, new, desc in _variants(node):
-            if span.lineno not in lines:
-                continue
-            a = starts[span.lineno - 1] + span.col_offset
-            b = starts[span.end_lineno - 1] + span.end_col_offset
-            try:
-                compile(src[:a] + new.encode() + src[b:], rel, "exec")
-            except (SyntaxError, ValueError):
-                continue
-            out.append(Mutant(f"{rel}:{span.lineno}:{len(out)}", rel, span.lineno, a, b, new, desc))
+    for line, a, b, new, desc, tag in found:
+        try:
+            compile(src[:a] + new.encode() + src[b:], rel, "exec")
+        except (SyntaxError, ValueError):
+            continue
+        out.append(Mutant(f"{rel}:{line}:{tag}{len(out)}", rel, line, a, b, new, desc))
     return out
 
 
@@ -115,11 +122,14 @@ class Planted:
         _drop_pyc(self.path)
 
 
-def _batch_killers(run: runner.Run, tests: list[str], root: Path, ctx: dict) -> set[str]:
-    # kill checks every node id collects first, so rc 4 here is a bug that broke conftest loading
-    if run.rc == 4 or run.collect_errors or (run.rc in (2, 3) and not run.failed):
+def _batch_killers(run: runner.Run, tests: list[str]) -> set[str]:
+    # rc 4 under a planted bug: the ids resolved on clean code (map, sanity), so the bug changed
+    # what pytest collects, as a parametrize list built by the mutated code does
+    if run.collect_errors or run.rc == 4 or (run.rc in (2, 3) and not run.failed):
         return set(tests)  # the bug broke import or collection: the whole batch goes red
-    return set(runner.red_tests(ctx["python"], root, run, tests, lambda t: _timeout([t], ctx["dur"])))
+    if run.timed_out:  # an endless loop is a catch; unfinished tests count as catchers
+        return run.failed | {t for t in tests if t not in run.outcomes}
+    return run.failed
 
 
 def _timeout(tests: list[str], durations: dict) -> float:
@@ -133,10 +143,10 @@ def run_mutant(m: Mutant, root: Path, ctx: dict) -> dict:
     keeper, keeper_status = None, "not-run"
     with Planted(root, m):
         run = runner.run_pytest(ctx["python"], root, cands, timeout=_timeout(cands, ctx["dur"]))
-        killers = _batch_killers(run, cands, root, ctx)
+        killers = _batch_killers(run, cands)
         if killers and keepers:
             k = runner.run_pytest(ctx["python"], root, keepers, stop_first=True, timeout=ctx["budget"])
-            caught = k.failed if k.timed_out else _batch_killers(k, keepers, root, ctx)
+            caught = _batch_killers(k, keepers) if not k.timed_out else k.failed
             keeper = min(caught) if caught else None
             keeper_status = "budget" if k.timed_out and not caught else "ran"
     status = "no-candidate-catch" if not killers else ("shared" if keeper else "candidate-only")
@@ -155,18 +165,9 @@ def _sanity(root: Path, rel: str, tests: list[str], python: str) -> None:
     finally:
         path.write_bytes(original)
         _drop_pyc(path)
-    if not (run.failed or run.collect_errors or run.rc in (2, 3, 4)):
+    if not (run.failed or run.collect_errors or run.rc in (2, 3)):
         raise SystemExit(f"Sanity failed: breaking {rel} left {tests[:3]} green. "
                          "The tests are not running this worktree's code.")
-
-
-def _partial(out: Path, inputs: list[str]) -> tuple[Path, dict]:
-    """Results land in a JSON-lines file as they finish, so a crashed run resumes where it stopped."""
-    partial = out.with_suffix(".partial.jsonl")
-    if partial.exists() and any(Path(p).stat().st_mtime > partial.stat().st_mtime for p in inputs):
-        raise SystemExit(f"{partial} is older than its inputs; delete it so this run starts fresh.")
-    lines = partial.read_text(encoding="utf-8").splitlines() if partial.exists() else []
-    return partial, {r["id"]: r for r in map(json.loads, lines)}
 
 
 def _workers(base: Path, out: Path, n: int, prefix: str = "wt") -> list[Path]:
@@ -190,17 +191,14 @@ def _workers(base: Path, out: Path, n: int, prefix: str = "wt") -> list[Path]:
 def kill(a: argparse.Namespace) -> None:
     base = Path(a.repo).resolve()
     runner.require_scratch_worktree(base)
-    tests_map = runner.read_sandboxed(a.map)["tests"]
+    tests_map = runner.read_json(a.map)["tests"]
     cdoc = runner.read_json(a.candidates)
     cands = set(cdoc["candidates"])
-    dur = runner.read_sandboxed(a.profile)["tests"]
+    dur = runner.read_json(a.profile)["tests"]
     skip = set(cdoc["failing_at_baseline"])  # a test red before any bug would "catch" every bug
     for path in a.skip or ():  # a plan.json skips its cut tests; a text file lists node ids
         skip |= ({r["test"] for r in runner.read_json(path)["cut"]} if path.endswith(".json")
                  else set(filter(None, Path(path).read_text(encoding="utf-8").splitlines())))
-    stale = sorted(set(tests_map) - skip - set(runner.collect_ids(a.python, base)))
-    if stale:
-        raise SystemExit(f"{len(stale)} map node ids do not collect in {base}, e.g. {stale[:3]}; remap.")
     cover: dict = {}
     targets: dict = {}
     for t, files in tests_map.items():
@@ -211,8 +209,12 @@ def kill(a: argparse.Namespace) -> None:
                 cover.setdefault((f, ln), []).append(t)
             if t in cands:
                 targets.setdefault(f, set()).update(lines)
+    stale = {t for ts in cover.values() for t in ts} - set(runner.collect_ids(a.python, base))
+    if stale:  # checked once on clean code, so an rc 4 under a planted bug means the bug did it
+        raise SystemExit(f"{len(stale)} mapped node ids do not resolve, e.g. {sorted(stale)[:3]}; "
+                         "rebuild the map.")
     files = sorted(f for f in targets if not a.files or any(fnmatch.fnmatch(f, g) for g in a.files))
-    mutants = [m for f in files for m in mutants_for(base, f, targets[f])]
+    mutants = [m for f in files for m in mutants_for(base, f, targets[f], a.kind)]
     total = len(mutants)
     if a.max_mutants and total > a.max_mutants:
         # SHORTCUT: uniform sample caps run time; a cut decided on a sample is weaker evidence
@@ -224,7 +226,11 @@ def kill(a: argparse.Namespace) -> None:
     _sanity(base, busiest, sorted({t for (f, _), ts in cover.items() if f == busiest for t in ts if t in cands}),
             a.python)
     out = Path(a.out).resolve()
-    partial, done = _partial(out, [a.map, a.profile, a.candidates])
+    # results land in a JSON-lines file as they finish, so a crashed run resumes where it stopped
+    partial = out.with_suffix(".partial.jsonl")
+    done = {}
+    if partial.exists():
+        done = {r["id"]: r for r in map(json.loads, partial.read_text(encoding="utf-8").splitlines())}
     todo = [m for m in mutants if m.id not in done]
     roots = _workers(base, out.parent, a.workers)
     ctx = {"cover": cover, "cands": cands, "dur": dur, "python": a.python, "budget": a.budget}
@@ -247,8 +253,8 @@ def kill(a: argparse.Namespace) -> None:
         wt.parent.rmdir()
     rows = [done[m.id] for m in mutants]
     shas = {f: hashlib.sha256((base / f).read_bytes()).hexdigest() for f in files}
-    runner.write_json(out, {"sandbox": runner.SANDBOX, "mutants": rows, "total_mutants": total,
-                            "sampled": len(mutants) < total, "file_sha256": shas})
+    runner.write_json(out, {"mutants": rows, "total_mutants": total, "sampled": len(mutants) < total,
+                            "file_sha256": shas})
     by = {s: sum(r["status"] == s for r in rows) for s in ("candidate-only", "shared", "no-candidate-catch")}
     print(f"wrote {out}: {by}")
 
@@ -259,35 +265,26 @@ def verify(a: argparse.Namespace) -> None:
     ids = set(runner.collect_ids(a.python, slim))
     jobs = []
     for kpath, ppath in zip(a.kills, a.plan, strict=True):
-        jobs += _verify_jobs(slim, runner.read_sandboxed(kpath), runner.read_json(ppath), ids)
-    out = Path(a.out).resolve()
-    partial, done = _partial(out, [*a.kills, *a.plan])
-    jobs = list({m.id: (m, sel) for m, sel in jobs}.values())  # a bug both passes caught is one bug
-    todo = [(m, sel) for m, sel in jobs if m.id not in done]
-    roots = _workers(slim, out.parent, a.workers, prefix="vw")
-    lock = threading.Lock()
+        jobs += _verify_jobs(slim, runner.read_json(kpath), runner.read_json(ppath), ids)
+    roots = _workers(slim, Path(a.out).resolve().parent, a.workers, prefix="vw")
+    rows, lock = [], threading.Lock()
 
     def work(chunk: list[tuple[Mutant, list[str]]], root: Path) -> None:
         for mut, sel in chunk:
-            caught = False  # no test left to run: pytest with no ids would run the whole suite
-            if sel:
-                with Planted(root, mut):
-                    run = runner.run_pytest(a.python, root, sel, stop_first=True, timeout=a.budget)
-                    caught = runner.is_red(run) or any(runner.red_tests(a.python, root, run, sel, lambda t: a.budget))
-            row = {"id": mut.id, "desc": mut.desc, "selected": sel, "caught": caught}
+            with Planted(root, mut):
+                run = runner.run_pytest(a.python, root, sel, stop_first=True, timeout=a.budget)
+            caught = bool(run.failed or run.collect_errors or run.timed_out or run.rc in (2, 3))
             with lock:
-                with partial.open("a", encoding="utf-8") as f:
-                    f.write(json.dumps(row) + "\n")
-                done[mut.id] = row
-                if len(done) % 25 == 0:
-                    print(f"{len(done)}/{len(jobs)} re-planted", flush=True)
+                rows.append({"id": mut.id, "desc": mut.desc, "selected": sel, "caught": caught})
+                if len(rows) % 25 == 0:
+                    print(f"{len(rows)}/{len(jobs)} re-planted", flush=True)
 
     with ThreadPoolExecutor(len(roots)) as pool:
-        list(pool.map(work, [todo[k::len(roots)] for k in range(len(roots))], roots))
+        list(pool.map(work, [jobs[k::len(roots)] for k in range(len(roots))], roots))
     for wt in roots[1:]:
         runner.git(slim, "worktree", "remove", "--force", str(wt))
         wt.parent.rmdir()
-    rows = sorted(done.values(), key=lambda r: r["id"])
+    rows.sort(key=lambda r: r["id"])
     lost = [r for r in rows if not r["caught"]]
     runner.write_json(a.out, {"checked": len(rows), "lost": lost, "rows": rows})
     print(f"verify: {len(rows)} re-planted bugs, {len(lost)} lost")
@@ -319,6 +316,8 @@ def main() -> None:
     k.add_argument("--out", required=True)
     k.add_argument("--files", nargs="*", help="glob filter on source files to mutate")
     k.add_argument("--max-mutants", type=int, default=0)
+    k.add_argument("--kind", choices=("all", "py", "text"), default="all",
+                   help="py: operator bugs; text: SQL in strings and compared strings")
     k.add_argument("--workers", type=int, default=1)
     k.add_argument("--budget", type=float, default=120, help="seconds for the keeper run per mutant")
     k.add_argument("--skip", nargs="*", help="tests left out of this pass: a node-id list file or a plan.json")

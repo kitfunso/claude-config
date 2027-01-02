@@ -20,8 +20,8 @@ cross-episode learning, the batch ritual, critic-trust attribution
 (observation-only), and every command in the CLI table at the bottom.
 
 Post-deploy outcomes: finalize auto-schedules a 7-day check; the `devrl-post-deploy`
-cron (daily 09:00 Europe/London, prompt at
-`~/clawd/memory/cron-prompts/devrl-post-deploy.md`) runs the
+cron (daily 09:00 Europe/London; a command job, `~/clawd/scripts/devrl_post_deploy.py`,
+spec in `~/clawd/memory/cron-prompts/devrl-post-deploy.md`) runs the
 verification protocol (`gh pr checks` + revert-grep per episode). HARD GUARD:
 never mass-mark `--clean` to clear the queue — uncertain outcomes stay `unknown`
 and go to the human via Telegram.
@@ -157,6 +157,8 @@ Check `git status` in the feature repo BEFORE invoking the wrapper:
   findings (VOID by wrapper contract; findings salvageable only as unverified
   input, re-verify against source).
 Memory: `feedback_codex_review_base_aware.md` (tier-1, probation).
+
+**After done, amend first (2026-12-21).** When the ledger gate has said done (exit 6) and a fix, a rebase or a change another gate needs moves the branch, run `python ~/.claude/dev-framework/scripts/review_ledger.py amend --repo <worktree> --why "<why>"` before the next codex-review-critic run. Without it the gate refuses (exit 4), and the refusal uses the review stage's one retry. To skip the round, put the tree back to the reviewed tree and keep the edit on a new branch or in a stash; for an uncommitted review use `git stash push --keep-index -u`, because a plain stash also removes the staged reviewed work, and without `-u` a late new file stays and the gate still refuses. The amended round reads the whole branch, so run it without `--base <prior sha>`.
 
 ### 1.6 Publish credentials probe (recommended for `library` / package releases)
 
@@ -347,6 +349,16 @@ section when it fires or the plan matches its shape).
     own store and a zero-count assertion on each. A sleep or a launch order is not a
     hold point. (hippo S6: the plan passed its critic at 94, then codex failed two
     review rounds on rows that proved less than their titles said.) → AUDIT-RULES.md #24
+25. **Copy-change call sites.** TRIGGER: the plan changes user-facing copy (a label, a
+    feature name, a store or release line). Grep the old string and each key phrase
+    across `src/`, the tests, `store/`, `scripts/` and `docs/`; the plan lists every hit
+    with its action (change it, or keep it and say why). → AUDIT-RULES.md #25
+26. **Decision record before review.** TRIGGER: the plan chooses among alternatives, or
+    the episode drops a design on measured evidence. The plan lists `/record-decision`
+    as an execute step, and the record is committed before the first Codex round. Any
+    later commit, docs-only too, resets the verify and review pins and forces a new
+    whole-branch Codex round. (hippo #1524: a record written at ship cost 3 extra Codex
+    rounds and 4 extra verify rounds.) → AUDIT-RULES.md #26
 
 Record the audit as a step:
 ```bash
@@ -360,7 +372,7 @@ python scripts/devrl.py audit-record $EID \
   --caught <slug>[:what-it-found]         # ran and found something (repeatable)
 ```
 A rule that runs every episode and never once catches anything costs tokens forever and scores highest on firing count alone, so `--rule` vs `--caught` is the whole measurement. Passing the same slug to both exits 2. Only the FIRST colon splits, so a note may contain `file.ts:42`.
-Stable slugs (never renumbered; rule № → slug): 1=`todos-staleness`, 2=`parallel-allow-list`, 3=`version-bump-targets`, 4=`roadmap-evals-freshness`, 5=`public-api-callers`, 6=`functional-duplicate`, 7=`temporal-as-of`, 8=`sibling-clone`, 9=`cross-cap-consistency`, 10=`reserved-word-column`, 11=`bidirectional-guard`, 12=`fail-soft-post-commit`, 13=`bounded-neighbourhood`, 14=`fk-trigger-empirical`, 15=`dual-provenance-matrix`, 16=`already-shipped-origin`, 17=`per-site-plan-greps`, 18=`search-first-external`, 19=`dataset-invariant-audit`, 20=`researched-dataset-verify`, 21=`per-value-state-matrix`, 22=`cross-process-race-drive`, 23=`census-regen-command`, 24=`test-row-claim-mechanism`. `policy-compact-report` proposes two kinds of retirement, both propose-only, and absence alone never demotes: `demotion_candidates` never fire at all, `never_caught_candidates` fire but have never found anything across at least `--min-scored` scored firings. Firings recorded before migration 0017 carry no verdict and count as `unscored`, never as clean, so they can never retire a rule.
+Stable slugs (never renumbered; rule № → slug): 1=`todos-staleness`, 2=`parallel-allow-list`, 3=`version-bump-targets`, 4=`roadmap-evals-freshness`, 5=`public-api-callers`, 6=`functional-duplicate`, 7=`temporal-as-of`, 8=`sibling-clone`, 9=`cross-cap-consistency`, 10=`reserved-word-column`, 11=`bidirectional-guard`, 12=`fail-soft-post-commit`, 13=`bounded-neighbourhood`, 14=`fk-trigger-empirical`, 15=`dual-provenance-matrix`, 16=`already-shipped-origin`, 17=`per-site-plan-greps`, 18=`search-first-external`, 19=`dataset-invariant-audit`, 20=`researched-dataset-verify`, 21=`per-value-state-matrix`, 22=`cross-process-race-drive`, 23=`census-regen-command`, 24=`test-row-claim-mechanism`, 25=`copy-change-callsites`, 26=`decision-record-before-review`. `policy-compact-report` proposes two kinds of retirement, both propose-only, and absence alone never demotes: `demotion_candidates` never fire at all, `never_caught_candidates` fire but have never found anything across at least `--min-scored` scored firings. Firings recorded before migration 0017 carry no verdict and count as `unscored`, never as clean, so they can never retire a rule.
 
 If the audit surfaces a reproduce-check WIN, jump to finalize (skip plan/execute/verify/review/ship). The win IS the deliverable.
 
@@ -421,7 +433,10 @@ investigation's one-line cause in the retry step's summary. **Cap-extension carv
    anything was pushed after the check. Exit 1: a stage has no standing pass on this patch,
    so re-run that stage's critic at this head and record its pass (the output prints the
    lines), then check again. A fix after review usually means one more `verify-critic` run
-   and one review pass; codex may review just the fix with its own `--base <prior sha>`,
+   and one review pass. During a Codex loop, fix each round's findings in one commit and do
+   not re-run `verify-critic` or `independent-review-critic` after every round: run each once,
+   on the head that ends the loop (Nov-Dec 2026: their rounds 4 and later failed 6% and 15%
+   of the time, 272 runs). Codex may review just the fix with its own `--base <prior sha>`,
    but record that pass without `--base`, because the pin always covers the whole branch.
    A reworded or cleanly rebased commit keeps its patch id, but its head changed, so check
    again. `episode-finalize --status shipped` and `batch-deploy` exit 2 unless the last

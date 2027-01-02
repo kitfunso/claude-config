@@ -205,10 +205,23 @@ def split_turn(lines: list[bytes]) -> tuple[dict | None, list[bytes]]:
     return None, lines
 
 
+def last_prompt_at(transcript: Path) -> tuple[str, str]:
+    """Text and time stamp of the latest human prompt in the transcript tail, mid-turn messages included;
+    empty when none."""
+    row, rest = split_turn(read_tail(transcript, TRANSCRIPT_TAIL))
+    text, at = (text_of(row), str(row.get("timestamp") or "")) if row else ("", "")
+    for raw in rest:  # a message typed mid-turn is stored as a queued_command attachment, not a user row
+        if b'"queued_command"' in raw:
+            item = parse(raw)
+            a = item.get("attachment") or {}
+            if (a.get("type") == "queued_command" and not item.get("isSidechain")
+                    and (a.get("origin") or {}).get("kind") == "human"):
+                text, at = str(a.get("prompt") or ""), str(item.get("timestamp") or "")
+    return text, at
+
+
 def last_prompt(transcript: Path) -> str:
-    """Text of the latest human prompt in the transcript tail; empty when none is found."""
-    row, _ = split_turn(read_tail(transcript, TRANSCRIPT_TAIL))
-    return text_of(row) if row else ""
+    return last_prompt_at(transcript)[0]
 
 
 def load_turn(transcript: Path) -> Turn:

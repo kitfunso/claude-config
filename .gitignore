@@ -83,3 +83,16 @@
 /docs/**/__pycache__/
 /scripts/hooks/suggest-compact.js
 /scripts/test-comment-budget.js
+
+# Private or draft text. This repo is public: the eval cases hold real prompts, and the reviews quote memory files.
+/scripts/claude-md-evals/cases/
+/skills/.trash/
+**/*.bak-*
+/docs/claude-md-*2026-11-*
+/docs/ade-research-2026-11-28.html
+/docs/clef-lane22-result.html
+/docs/devrl-health-2026-10-09.html
+/docs/devrl-learning-plan.html
+/docs/global-agent-md-critique-2026-11-27.html
+/docs/hooks-proof-2026-11-30/
+/docs/quant-ml-protocol-v2-draft-SKILL.md

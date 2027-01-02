@@ -20,6 +20,8 @@ Review every change made in this session. The goal is to catch mistakes before t
    - **Security**: Any hardcoded secrets, unsanitized input, or SQL injection vectors introduced?
    - **Types & signatures**: Do function signatures, return types, and type annotations match usage?
 
+   **Second model:** while you check, run Neon on the same diff in the background: write the three diff layers to one temp file, then `node ~/.claude/scripts/neon/review.mjs --caller self-review --brief ~/.claude/dev-framework/prompts/critic-code-review.md --artifact <diff file> --repo <repo>`. Read its verdict file (the `out` path in its JSON line) and treat each of its issues like your own finding: confirm it in the code, then fix it or say why it is wrong. Exit 3 (quota, corporate repo) means skip it and say so in one line. Set 2026-11-23 (probation).
+
 3. **Report findings** in this format:
    - If clean: "All changes reviewed — no issues found." (one line, done)
    - If issues found: list each with file, line, what's wrong, and the fix. Then apply the fixes immediately.

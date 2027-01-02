@@ -25,7 +25,12 @@ function sessionStart(sid, cwd, transcript) {
 }
 
 function preToolUse(sid, cwd, input) {
-  freshen(sid, cwd, input.transcript_path)
+  // The heartbeat is bookkeeping; a failed write must not skip the claim guard below.
+  try {
+    freshen(sid, cwd, input.transcript_path)
+  } catch (err) {
+    process.stderr.write(`coord: heartbeat not saved (${err.code ?? err.message}); claim guard still runs\n`)
+  }
   const command = input.tool_input?.command
   if (input.tool_name !== 'Bash' || typeof command !== 'string' || !RELEVANT.test(command)) return
   const verdict = guard(command, sid, cwd)

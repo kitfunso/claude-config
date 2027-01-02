@@ -9,14 +9,17 @@ from __future__ import annotations
 
 import argparse
 import hashlib
+import importlib
 import json
 import subprocess
 import sys
 import time
 import traceback
+from collections.abc import Callable
 from pathlib import Path
 
 import critic_replay as cr
+import jsonl
 
 LIVE = Path.home() / ".claude" / "dev-framework" / "prompts"
 UP_IS_GOOD = {"verdict_right": True, "blockers_found": True, "noise": False}
@@ -35,7 +38,7 @@ def _resolve(model: str) -> str:
 
 def _rows(critic: str) -> list[dict]:
     path = cr.ROOT / "ledger.jsonl"
-    rows = [json.loads(x) for x in path.read_text(encoding="utf-8").splitlines() if x.strip()] if path.exists() else []
+    rows = [json.loads(x) for x in jsonl.lines(path.read_text(encoding="utf-8"))] if path.exists() else []
     return [r for r in rows if r["critic"] == critic]
 
 
@@ -96,9 +99,11 @@ def check(critic: str, prompt: Path, model: str = "opus", reuse: list[str] | Non
               next((r["spread"] for r in reversed(_rows(critic)) if r.get("spread")), {}))
     ref = next((a for a in arms if arms[a][0] != sha), base["arm"] if base else None)
     drops = _drop(scores[ref], scores[same[0]], spread) if ref else []
+    gain = bool(ref) and bool(_drop(scores[same[0]], scores[ref], spread))
     for a in arms:
         mine = arms[a][0] == sha
-        _add({"critic": critic, "kind": ("baseline" if base is None or kind == "weekly" and not drops else kind)
+        # only a clear gain moves the baseline, so small losses cannot add up unseen
+        _add({"critic": critic, "kind": ("baseline" if base is None or kind == "weekly" and gain and not drops else kind)
               if mine else "rerun", "arm": a, "prompt_sha256": arms[a][0], "model_id": model_id, "spread": spread,
               "drops": drops if mine else [], **scores[a]})
     s = scores[same[0]]
@@ -121,31 +126,34 @@ def _weekly_one(critic: str, model: str) -> dict:
     if last["kind"] != "check":
         return {"drop": False, "lines": lines + [f"{critic}: prompt {sha[:8]} on {model_id} already scored"]}
     # A draft that a check scored is live now: it becomes the baseline, or its drop alerts once.
-    _add({**last, "kind": "weekly" if last["drops"] else "baseline"})
+    base = next((r for r in reversed(_rows(critic)) if r["kind"] == "baseline"), None)
+    gain = not last["drops"] and (base is None or bool(_drop(last, base, last.get("spread", {}))))
+    _add({**last, "kind": "baseline" if gain else "weekly"})
     return {"drop": bool(last["drops"]), "lines": lines + [
         f"{critic}: live prompt {sha[:8]} was scored by a check: " + ("; ".join(last["drops"]) or "no drop")]}
 
 
+def _step(name: str, run: Callable[[], dict]) -> tuple[bool, bool, list[str]]:
+    """Drop, failed and report lines of one step. A failure never stops the next step; the report and exit 2 carry it."""
+    try:
+        with cr.lock():
+            res = run()
+        return res["drop"], False, res["lines"]
+    except Exception:  # noqa: BLE001
+        return False, True, [f"{name}: FAILED", "```", traceback.format_exc()[-1500:], "```"]
+
+
 def weekly(model: str = "opus") -> int:
     lines, drops, failed = [f"# Critic test {time.strftime('%Y-%m-%d %H:%M')}", ""], 0, 0
-    for split in sorted((cr.ROOT / "splits").glob("*.json")):
-        try:
-            with cr.lock():
-                res = _weekly_one(split.stem, model)
-            drops += res["drop"]
-            lines += res["lines"]
-        except Exception:  # noqa: BLE001 - the next critic still runs; the report and exit 2 carry the failure
-            failed += 1
-            lines += [f"{split.stem}: FAILED", "```", traceback.format_exc()[-1500:], "```"]
-    try:
-        import codex_rounds
-        with cr.lock():
-            res = codex_rounds.weekly_check(model)
-        drops += res["drop"]
-        lines += res["lines"]
-    except Exception:  # noqa: BLE001 - same contract as the loop above
-        failed += 1
-        lines += ["codex-grade: FAILED", "```", traceback.format_exc()[-1500:], "```"]
+    steps = [(split.stem, lambda critic=split.stem: _weekly_one(critic, model))
+             for split in sorted((cr.ROOT / "splits").glob("*.json"))]
+    steps += [("codex-grade", lambda: importlib.import_module("codex_rounds").weekly_check(model)),
+              ("codex-catch", lambda: importlib.import_module("codex_catch").weekly_check())]
+    for name, run in steps:
+        drop, fail, out = _step(name, run)
+        drops += drop
+        failed += fail
+        lines += out
     reports = cr.ROOT / "reports"
     reports.mkdir(parents=True, exist_ok=True)  # written on every run: the learn job's receipt goes red without it
     (reports / f"weekly-{time.strftime('%Y%m%d')}.md").write_text("\n".join(lines) + "\n", encoding="utf-8")

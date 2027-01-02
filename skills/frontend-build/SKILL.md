@@ -49,6 +49,8 @@ Companion skills to use as needed:
 
 Implement section by section against the DESIGN.md, not in one big dump.
 
+Let the layout carry the meaning: ship primary labels only. Cut taglines, helper text and secondary labels; if a screen needs one to make sense, fix the layout. Keep error messages, required disclaimers, and input hints a user needs to enter valid data (formats, limits).
+
 ## Stage 4: Component sources (steal, don't reinvent)
 
 When you need a component pattern, pull from these instead of writing from scratch:
@@ -66,7 +68,7 @@ For non-obvious flows (onboarding, checkout, dashboard layouts):
 
 ## Stage 6: QA
 
-- `/design-review`: visual QA audit with iterative fixes
+- `/design-review`: visual QA audit with iterative fixes; also check every screen against the Stage 3 label rule
 - `/qa`: browser QA test + auto-fix loop
 - After deploy: run lighthouse (per existing rule)
 

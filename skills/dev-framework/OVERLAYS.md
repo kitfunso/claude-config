@@ -80,7 +80,6 @@ These projects have additional gates baked in:
 - **Quantamental**: `/roll-check`, locked-signal protection (NEVER touch `live_signal.json` past Fridays), V13 acceptance gate methodology, Yahoo contract pinning, CPCV PBO validation
 - **hippo**: `/self-review` -> `/review` -> `/ship-check` -> `/publish-repo` MANDATORY chain (v1.7.7 lesson)
 - **synth**: sub-agents for extraction MANDATORY; never claim "API auth blocked" as a stop
-- **2chain**: MCP discovery preferred over manual searches; root-cause framing applies
 - **All projects under `~`**: Root Cause Over Patches framing pass required before any "fix it" task
 
 ## Confidence scoring

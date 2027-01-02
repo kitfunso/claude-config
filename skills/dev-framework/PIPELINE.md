@@ -11,7 +11,6 @@ The complete chain. Each stage has entry criteria, gates, exit criteria, and hip
 - `/brainstorming` — required by spec before any creative work
 - `/search-first` — check MCP servers, libraries, existing solutions before reinventing
 - `/plan-ceo-review` — scope ambition check (think bigger? hold scope? reduce?)
-- `mcp__2chain__discover_tools` — when looking for tools/libs/packages (per global memory)
 
 **Entry**: New project, or major feature in existing project.
 **Exit**: One-page brief with: problem, wedge, why now, success criteria.
@@ -47,6 +46,7 @@ The complete chain. Each stage has entry criteria, gates, exit criteria, and hip
 - `/plan-eng-review` — in-house architecture critique (interactive)
 - `/plan-design-review` — REQUIRED if UI overlay active
 - `/codex` (consult mode) — cross-model adversarial review of the plan
+- Neon (Gemini 4) — a third model on the plan: `node ~/.claude/scripts/neon/review.mjs --caller outside-voice --brief ~/.claude/dev-framework/prompts/critic-plan-eng.md --artifact PLAN.md --repo <repo>`. Exit 3 (quota, corporate repo) never holds the stage. Set 2026-11-23 (probation).
 - (optional, high-stakes) `/grill-me` — adversarial interrogation of assumptions
 - (optional) `/autoplan` — auto-run all reviews sequentially with surfaced decisions
 
@@ -103,7 +103,7 @@ The complete chain. Each stage has entry criteria, gates, exit criteria, and hip
 **Gates** (order matters — self-review FIRST per v1.7.7 lesson):
 1. `/self-review` — review session changes for own mistakes
 2. `/review` — pre-landing PR review (SQL safety, LLM trust boundaries, conditional side effects)
-3. `/codex` (review mode) — cross-model independent review of the diff
+3. `/codex` (review mode) — cross-model independent review of the diff. `/self-review` already ran Neon (Gemini 4) on the same diff: weigh its verdict file beside codex's, and do not run Neon a second time.
 4. `/cso` — REQUIRED if any sensitivity flag (auth/payments/pii/secrets/regulated)
 5. `/design-review` — REQUIRED if UI overlay active (visual QA + AI slop check)
 6. `/standards-check` — codebase quality scorecard (6 dimensions, 0-10 each)
@@ -172,7 +172,7 @@ The complete chain. Each stage has entry criteria, gates, exit criteria, and hip
 |-------|----------------|-----------|
 | 1. DISCOVER | /office-hours, /brainstorming, /search-first, /plan-ceo-review | Skippable for bugfixes |
 | 2. SCAFFOLD | /project-scaffold, /design-consultation | Required |
-| 3. PLAN | /writing-plans, /plan-eng-review, /codex | Required |
+| 3. PLAN | /writing-plans, /plan-eng-review, /codex, Neon | Required |
 | 4. EXECUTE | /full-power, /test-driven-development | Required |
 | 5. VERIFY | /qa, /qa-only, /webapp-testing, /run | **BLOCKING** |
 | 6. REVIEW | /self-review, /review, /codex, /cso, /design-review | **BLOCKING** |

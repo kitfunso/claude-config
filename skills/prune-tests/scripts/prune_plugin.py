@@ -6,10 +6,8 @@ import os
 import coverage
 import pytest
 
-import sandbox
-
-sandbox.lower_self()  # -p plugins load before conftest and test modules, so no test code runs above Low
-_LOG = os.environ.get("PRUNE_LOG")
+# under xdist the main process gets every worker's reports, so workers write nothing (no torn lines)
+_LOG = None if os.environ.get("PYTEST_XDIST_WORKER") else os.environ.get("PRUNE_LOG")
 
 
 def _write(row: dict) -> None:
@@ -31,6 +29,14 @@ def pytest_runtest_logreport(report):
     if _LOG:
         _write({"id": report.nodeid, "when": report.when,
                 "outcome": report.outcome, "s": report.duration})
+
+
+def pytest_collection_finish(session):
+    # PRUNE_CASES: each parametrized case's place in its tables, so cut.py can drop single cases
+    path = os.environ.get("PRUNE_CASES")
+    if path:
+        with open(path, "w", encoding="utf-8") as f:
+            json.dump({i.nodeid: dict(i.callspec.indices) for i in session.items if hasattr(i, "callspec")}, f)
 
 
 def pytest_collectreport(report):

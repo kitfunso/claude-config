@@ -331,7 +331,10 @@ session's branch. Branch `main`. Store records live in `docs/STORE-SUBMISSION.md
 1. **Version.** `package.json` `version` is the only version, and both Codemagic lanes
    read it. `android/app/build.gradle` stays at the inert `versionCode 2` / `"1.2.0"` in
    git. Rewrite `store/appstore/release-notes/en-US.txt` for this release (Apple refuses a
-   submission without it) and show Keith the text: it is public copy.
+   submission without it) and show Keith the text: it is public copy. In the same commit,
+   set `src/storage/released.json` `schemaVersion` to the `SCHEMA_VERSION` being shipped
+   (`src/domain/constants.ts`): it records the highest schema version on any user's disk,
+   and `migrations.test.ts` fails when `SCHEMA_VERSION` drops below it (E3, 2026-10-30).
 2. **Checks, as CI runs them.** `npm run test:all` is not the whole CI. Also run
    `python3 scripts/test_asc_store_urls.py`, `scripts/test_asc_listing.py`,
    `scripts/test_play_release.py`, `bash scripts/test_ios_open_version.sh`, and `npm run

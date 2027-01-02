@@ -28,7 +28,7 @@ identical windows; an interval that straddles zero keeps the simpler one.
    final-read window. On daily financial returns, expect close to a random walk
    (arXiv 2511.18578, 2606.27100): a cheap prior and a baseline, not an expected
    winner. With covariates on an operational target they can tie a tuned model
-   (fifty's v3 tied Chronos-2 given the same weather).
+   (suiren's v3 tied Chronos-2 given the same weather).
 
 Probabilistic heads at any family: quantile loss for quantiles, a parametric
 negative log-likelihood only when the distribution is defensible. Loss per target:

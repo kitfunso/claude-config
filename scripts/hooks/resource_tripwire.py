@@ -125,6 +125,36 @@ def scan(data: bytes, blocks: list[dict]) -> int:
     return min(used, len(data))
 
 
+def read_cache(cache: Path, size: int) -> tuple[list[dict], int]:
+    """Each line holds the calls found between two offsets. A line that does not start where the last one ended was
+    written by a second hook at the same time, and is left out; the transcript still has its calls."""
+    blocks: list[dict] = []
+    offset = 0
+    try:
+        lines = cache.read_bytes().split(b"\n")
+    except OSError:
+        return blocks, offset
+    for raw in filter(None, lines):
+        try:
+            state = json.loads(raw)
+            # A cache of the old form is one line without "from".
+            if not isinstance(state["blocks"], list) or state.get("from", 0) != offset or state["offset"] < offset:
+                continue
+            blocks += state["blocks"]
+            offset = state["offset"]
+            if state.get("v") != CACHE_VERSION:  # pre-marker cache: the exec budget starts now
+                blocks.append({"name": "__user__"})
+        except (ValueError, KeyError, TypeError, AttributeError):
+            continue
+    if offset > size:  # another transcript has this name now
+        try:
+            cache.unlink(missing_ok=True)
+        except OSError:  # another hook reads it; the next call tries again
+            pass
+        return [], 0
+    return blocks, offset
+
+
 def load_tool_uses(transcript: Path) -> list[dict]:
     """Parse only the bytes appended since the last call, keyed on a byte offset.
 
@@ -136,16 +166,7 @@ def load_tool_uses(transcript: Path) -> list[dict]:
     except OSError:
         return []
     cache = CACHE_DIR / f"{transcript.stem}.json"
-    blocks: list[dict] = []
-    offset = 0
-    try:
-        state = json.loads(cache.read_text(encoding="utf-8"))
-        if isinstance(state["blocks"], list) and 0 <= state["offset"] <= size:
-            blocks, offset = state["blocks"], state["offset"]
-            if state.get("v") != CACHE_VERSION:  # pre-marker cache: the exec budget starts now
-                blocks.append({"name": "__user__"})
-    except (OSError, ValueError, KeyError, TypeError):
-        pass
+    blocks, offset = read_cache(cache, size)
     if offset == size:
         return blocks
     try:
@@ -155,13 +176,17 @@ def load_tool_uses(transcript: Path) -> list[dict]:
     except OSError:
         return blocks
     cut = data.rfind(b"\n") + 1  # a half-written trailing line is re-read next call
-    offset += scan(data[:cut], blocks)
+    known = len(blocks)
+    used = scan(data[:cut], blocks)
+    if not used:
+        return blocks
     try:
         CACHE_DIR.mkdir(parents=True, exist_ok=True)
         prune(CACHE_DIR)
-        tmp = cache.with_suffix(".tmp")
-        tmp.write_text(json.dumps({"offset": offset, "blocks": blocks, "v": CACHE_VERSION}), encoding="utf-8")
-        os.replace(tmp, cache)
+        added = json.dumps({"from": offset, "offset": offset + used, "blocks": blocks[known:], "v": CACHE_VERSION})
+        # One write per line. The newline comes first, so a line that was cut off spoils only itself.
+        with cache.open("ab", buffering=0) as fh:
+            fh.write(b"\n" + added.encode("utf-8"))
     except OSError:
         pass
     return blocks

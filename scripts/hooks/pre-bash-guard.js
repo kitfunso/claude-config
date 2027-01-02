@@ -11,6 +11,10 @@ let record = () => {};
 try { ({ record } = require('./lib/record-component')); } catch (e) { /* recorder missing: keep denying */ }
 let devrlDenial = () => null;
 try { ({ devrlDenial } = require('./lib/devrl-episode-guard')); } catch (e) { process.stderr.write(`devrl episode guard off: ${e.message}\n`); }
+let codexReviewDenial = () => null;
+try { ({ codexReviewDenial } = require('./lib/codex-review-marker')); } catch (e) { process.stderr.write(`codex review guard off: ${e.message}\n`); }
+let reviewRuleNotice = () => null;
+try { ({ reviewRuleNotice } = require('./lib/review-rule-notice')); } catch (e) { process.stderr.write(`review rule notice off: ${e.message}\n`); }
 let backUpUnsavedWork = () => ({});
 try { ({ backUpUnsavedWork } = require('./lib/git-work-backup')); } catch (e) { process.stderr.write(`git work backup off: ${e.message}\n`); }
 
@@ -79,6 +83,13 @@ function main() {
         process.stderr.write(`devrl episode guard skipped: ${e.message}\n`);
       }
 
+      try {
+        const reason = codexReviewDenial(cmd);
+        if (reason) emit('deny', reason);
+      } catch (e) {
+        process.stderr.write(`codex review guard skipped: ${e.message}\n`);
+      }
+
       let saved = {};
       try {
         saved = backUpUnsavedWork(cmd, data.cwd);
@@ -92,10 +103,17 @@ function main() {
         emit('ask', `Destructive command detected: "${cmd.substring(0, 80)}". Confirm before proceeding. ${saved.notice || ''}`.trim());
       }
 
-      if (saved.notice) {
+      let notice = null;
+      try {
+        notice = reviewRuleNotice(cmd, data.session_id);
+      } catch (e) {
+        process.stderr.write(`review rule notice skipped: ${e.message}\n`);
+      }
+      notice = [saved.notice, notice].filter(Boolean).join('\n');
+      if (notice) {
         process.stdout.write(JSON.stringify({
           suppressOutput: true,
-          hookSpecificOutput: { hookEventName: 'PreToolUse', additionalContext: saved.notice },
+          hookSpecificOutput: { hookEventName: 'PreToolUse', additionalContext: notice },
         }));
       }
       process.exit(0);

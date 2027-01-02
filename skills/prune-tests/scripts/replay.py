@@ -55,16 +55,15 @@ def _restore(wt: Path, files: list[str]) -> None:
     runner.git(wt, "clean", "-fdq", "--", *files)
 
 
-def _red(run: runner.Run | None, wt: Path, tests: list[str], ctx: dict) -> bool:
-    return bool(run) and (runner.is_red(run) or any(
-        runner.red_tests(ctx["python"], wt, run, tests, lambda t: ctx["budget"])))
+def _red(run: runner.Run | None) -> bool:
+    return bool(run and (run.failed or run.collect_errors or run.timed_out or run.rc in (2, 3)))
 
 
 def replay_one(sha: str, files: list[str], ctx: dict) -> dict:
     base, slim = ctx["base"], ctx["slim"]
     with tempfile.TemporaryDirectory(prefix="prune-replay-") as tmp:
         patch = Path(tmp) / "fix.patch"
-        patch.write_text(runner.git(base, "diff", f"{sha}^", sha, "--", *files), encoding="utf-8")
+        patch.write_text(runner.git(base, "diff", f"{sha}^", sha, "--", *files), encoding="utf-8", newline="")
         if not all(_apply(wt, patch, check=True) for wt in (base, slim)):
             return {"verdict": "does not apply"}
         try:
@@ -77,14 +76,13 @@ def replay_one(sha: str, files: list[str], ctx: dict) -> dict:
             cut_files = {t.split("::")[0] for t in cut_cov}
             slim_sel = sorted(t for t in ctx["slim_ids"] if t in covering or t.split("::")[0] in cut_files)
             slim_run = runner.run_pytest(ctx["python"], slim, slim_sel, timeout=ctx["budget"]) if slim_sel else None
-            slim_red, cut_red = _red(slim_run, slim, slim_sel, ctx), _red(cut_run, base, cut_cov, ctx)
         finally:
             for wt in (base, slim):
                 _restore(wt, files)
     cut_failed = sorted(cut_run.failed) if cut_run else []
-    if slim_red:
+    if _red(slim_run):
         verdict = "caught"
-    elif cut_red:
+    elif _red(cut_run):
         verdict = "lost"
     else:
         verdict = "not caught by either" if covering else "no test runs the fixed lines"
@@ -105,9 +103,9 @@ def main() -> None:
     src = [f for f in changed.splitlines() if f.endswith(".py") and not runner.is_test_file(f)]
     if src:
         raise SystemExit(f"base and slim differ in source files {src}; the replay needs identical source.")
-    failing = set(runner.read_sandboxed(a.profile_before)["failed"])
+    failing = set(runner.read_json(a.profile_before)["failed"])
     cover: dict = {}
-    for t, fs in runner.read_sandboxed(a.map)["tests"].items():
+    for t, fs in runner.read_json(a.map)["tests"].items():
         if t in failing:
             continue
         for f, ls in fs.items():
@@ -115,7 +113,7 @@ def main() -> None:
                 cover.setdefault((f, ln), []).append(t)
     ctx = {"base": base, "slim": slim, "python": a.python, "budget": a.budget, "cover": cover,
            "cut": {r["test"] for r in runner.read_json(a.plan)["cut"]},
-           "slim_ids": set(runner.collect_ids(a.python, slim)) - set(runner.read_sandboxed(a.profile_after)["failed"])}
+           "slim_ids": set(runner.collect_ids(a.python, slim)) - set(runner.read_json(a.profile_after)["failed"])}
     rows = []
     for sha, subject, files in fix_commits(base, a.n):
         row = {"sha": sha, "subject": subject, **replay_one(sha, files, ctx)}

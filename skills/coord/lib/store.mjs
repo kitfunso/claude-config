@@ -28,7 +28,26 @@ function tmpFor(path, value) {
   return tmp
 }
 
-const writeAtomic = (path, value) => renameSync(tmpFor(path, value), path)
+// Windows refuses rename-over while any other process has the target open (another session's board read, antivirus); that clears in ms.
+const LOCKED = new Set(['EPERM', 'EACCES', 'EBUSY'])
+const RENAME_TRIES = 40
+const pause = ms => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms)
+
+function writeAtomic(path, value) {
+  const tmp = tmpFor(path, value)
+  try {
+    for (let i = 1; ; i++) {
+      try {
+        return renameSync(tmp, path)
+      } catch (err) {
+        if (!LOCKED.has(err.code) || i >= RENAME_TRIES) throw err
+        pause(25)
+      }
+    }
+  } finally {
+    rmSync(tmp, { force: true })
+  }
+}
 
 export function touch(sid, cwd, transcript, now = Date.now()) {
   const prev = readJson(sessionFile(sid))

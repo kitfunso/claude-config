@@ -9,6 +9,8 @@ from __future__ import annotations
 
 import importlib.util
 import json
+import random
+import tempfile
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
@@ -45,7 +47,66 @@ def main() -> None:
 
     assert m.count_tools([{"name": "Bash"}, {"name": "Bash"}, {"name": "Skill"}]) == {"Bash": 2, "Skill": 1}
     fable_guard(m)
+    two_hooks_at_once()
+    broken_caches()
     print("ok")
+
+
+def two_hooks_at_once() -> None:
+    """For all: a second hook runs while the first one reads. The count is right and no saved step is taken back."""
+    m = load("60")
+    rng = random.Random(3)
+    real_scan = m.scan
+    with tempfile.TemporaryDirectory() as folder:
+        m.CACHE_DIR = Path(folder) / "cache"
+        for number in range(60):
+            transcript = Path(folder) / f"t{number}.jsonl"
+            cache = m.CACHE_DIR / f"t{number}.json"
+            transcript.write_bytes(b"")
+            made = 0
+            for _ in range(rng.randint(2, 6)):
+                inner = [rng.randint(0, 3) for _ in range(rng.randint(0, 2))]  # calls added before each inner hook
+
+                def add(calls: int) -> None:
+                    nonlocal made
+                    with transcript.open("ab") as fh:
+                        fh.write(b"".join(line(f"Bash{made + i}") + b"\n" for i in range(calls)))
+                    made += calls
+
+                def scan(data: bytes, blocks: list[dict]) -> int:
+                    m.scan = real_scan
+                    for calls in inner:
+                        add(calls)
+                        assert len(m.load_tool_uses(transcript)) == made
+                    if inner and cache.exists():
+                        scan.saved = cache.read_bytes()
+                    return real_scan(data, blocks)
+
+                scan.saved = b""
+                add(rng.randint(1, 4))
+                m.scan = scan
+                m.load_tool_uses(transcript)
+                m.scan = real_scan
+                assert cache.read_bytes().startswith(scan.saved), "a line that the second hook saved is gone"
+                assert [b["name"] for b in m.load_tool_uses(transcript)] == [f"Bash{i}" for i in range(made)]
+
+
+def broken_caches() -> None:
+    """The old form, a cut line, junk and a shorter transcript: the count stays right, and the next call reads the cache."""
+    m = load("60")
+    full = b"".join(line(f"Bash{i}") + b"\n" for i in range(5))
+    two = b"".join(line(f"Bash{i}") + b"\n" for i in range(2))
+    old = json.dumps({"offset": len(two), "blocks": [{"name": "Bash0"}, {"name": "Bash1"}], "v": 2}).encode()
+    with tempfile.TemporaryDirectory() as folder:
+        m.CACHE_DIR = Path(folder)
+        transcript, cache = Path(folder) / "t.jsonl", Path(folder) / "t.json"
+        for saved in (old, old[:-9], old + b"\n{\"from\": 1", b"[]\n7\nnull\n{}", b"\xff\xfe", old + b"\n" + old,
+                      json.dumps({"offset": 10 ** 9, "blocks": [{"name": "x"}], "v": 2}).encode()):
+            cache.write_bytes(saved)
+            transcript.write_bytes(full)
+            for _ in range(2):
+                assert [b["name"] for b in m.load_tool_uses(transcript)] == [f"Bash{i}" for i in range(5)], saved
+            assert m.read_cache(cache, len(full))[1] == len(full), saved
 
 
 def user(text: object) -> bytes:
